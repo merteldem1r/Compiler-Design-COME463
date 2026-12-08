@@ -326,7 +326,7 @@ details > div { padding: 4px 0 12px; }
   <dl class="g" id="g-conflict"><dt>Conflict</dt><dd>A spot where the grammar is ambiguous: Bison can't tell whether to shift or reduce.<span class="tech">We have zero; <code>%expect 0</code> makes any new conflict stop the build.</span></dd></dl>
   <dl class="g" id="g-semval"><dt>Semantic value (<code>$$</code>, <code>$1</code>)</dt><dd>The piece of data each grammar symbol carries, for us usually a tree node.<span class="tech"><code>$1</code> is the value of a rule's first part, <code>$$</code> the value the rule produces, <code>@1</code> its location.</span></dd></dl>
   <dl class="g" id="g-ast"><dt>AST (abstract syntax tree)</dt><dd>The program as a tree: each operation is a node and its parts are its children. Brackets, commas and keywords are gone; only the structure is left.<span class="tech">Defined in <code>src/ast.h</code>; printed by <code>--emit-ast</code>.</span></dd></dl>
-  <dl class="g" id="g-recovery"><dt>Error recovery (panic mode)</dt><dd>After a syntax error, skip ahead to a safe token and keep parsing, so one run can report several errors.<span class="tech">Not done yet (planned for 2026-12-09).</span></dd></dl>
+  <dl class="g" id="g-recovery"><dt>Error recovery (panic mode)</dt><dd>After a syntax error, skip ahead to a safe token and keep parsing, so one run can report several errors.<span class="tech">Done: three <code>error</code> rules in <code>parser.y</code> (section 7).</span></dd></dl>
 </div>
 
 <div class="gl-group">Type checker</div>
@@ -851,7 +851,36 @@ print_bool(1 &lt; 2 &lt; 3)        unexpected '&lt;', expected ')' or ','
 
 <h3>Cleaning up after a syntax error</h3>
 <p>When the parser gives up, its stack still holds half-built nodes and copied strings. <code>%destructor { node_free($$); } &lt;node&gt;</code> tells Bison how to free each kind of value it throws away. The macOS <code>leaks</code> tool found 0 leaks on a program with a syntax error.</p>
-<div class="todo"><span class="t">Not done yet: error recovery</span><p>Right now the parser stops at the first syntax error. Next (2026-12-09) comes <a class="term" href="#g-recovery">panic-mode recovery</a>: special <code>error</code> rules that, after a mistake, skip tokens until a safe one (<code>in</code>, <code>then</code>, <code>else</code>, <code>let</code>, <code>)</code>, <code>fn</code>, end of file) and then continue. One run can then report several independent syntax errors.</p></div>
+<h3>Error recovery: keep going after a mistake</h3>
+<p>Without recovery, the parser stops at the first syntax error, and you fix one mistake per run. With <a class="term" href="#g-recovery">panic-mode recovery</a> it reports the error, skips a few tokens until a place where it can safely go on, and keeps parsing, so one run shows several independent errors. The program is still rejected: every error was counted by <code>error_at</code>, and <code>main.c</code> stops before type checking.</p>
+<p>Bison has this built in. You put the special token <code>error</code> into a rule to say "a broken piece may stand here". We have three such rules:</p>
+<div class="code"><div class="head"><b>src/parser.y</b><span>real code, the three error rules</span></div>
+<pre><code>program : ...
+        | error                  <span class="c">/* broken fn header: skip to the next 'fn' */</span>
+        | program error          <span class="c">/* the same, after some good fns */</span>
+
+expr    : ...
+        | IF error ELSE expr     <span class="c">/* "if c 1 else 2" (no 'then'): skip to 'else' */</span>
+        | error                  { $$ = node_int(0, POS(@1)); }   <span class="c">/* placeholder */</span></code></pre></div>
+<div class="plain"><span class="t">In plain words: what Bison does on an error</span><ol>
+<li>It reports the error (our <code>yyreport_syntax_error</code>).</li>
+<li>It goes back to the nearest spot where one of our rules allows <code>error</code>. For a mistake inside an expression, that's the place where the expression started.</li>
+<li>It pretends an <code>error</code> token was read there.</li>
+<li>It throws away input tokens until one that is allowed after it. After <code>if error</code> that's <code>then</code> or <code>else</code>; after <code>let x = error</code> it's <code>in</code>; after <code>f(1, error</code> it's <code>)</code> or <code>,</code>.</li>
+<li>It parses on normally. If another error comes within the next 3 tokens, it stays quiet: that's nearly always the same mistake seen again (a "cascade").</li>
+</ol></div>
+<div class="code"><div class="head"><b>tests/recovery/syntax_errors.fpl</b><span>three mistakes, three messages, one run</span></div>
+<pre><code>fn f(x: int) -&gt; int = if x &gt; then 1 else 2      <span class="c">// skips to 'then'</span>
+fn g(y: int) -&gt; int = let z = y * in z + 1      <span class="c">// skips to 'in'</span>
+fn h(a int) -&gt; int = a                          <span class="c">// skips to the next 'fn'</span>
+fn main() -&gt; int = print_int(f(1) + g(2) + h(3))
+
+syntax_errors.fpl:3:30: error: unexpected 'then', expected an expression
+syntax_errors.fpl:4:35: error: unexpected 'in', expected an expression
+syntax_errors.fpl:5:8: error: unexpected 'int', expected ':'</code></pre></div>
+<div class="key"><span class="t">Why the placeholder <code>node_int(0)</code> and not <code>NULL</code></span><p>Other rules use the value of an <code>expr</code>. For example, <code>node_call</code> reads the callee's line and column, so <code>(1 +)(2)</code> with a <code>NULL</code> callee would crash the compiler. A placeholder keeps the tree complete, and it is never checked or compiled, because after any syntax error <code>fplc</code> stops right after parsing. <code>%destructor</code> frees every token and subtree that Bison throws away: <code>leaks</code> reports 0.</p></div>
+<div class="cref"><span class="t">Why <code>fn</code> and not <code>let</code></span><p>The directive says to restart at <code>in</code>, <code>then</code>, <code>else</code>, <code>let</code>, <code>)</code> and end of file. That list is written for its example grammar, where top-level definitions start with <code>let</code>. Ours start with <code>fn</code>, so <code>fn</code> takes that job. Inside an expression, a <code>let</code> can only start something new, never follow an expression, so it isn't a place where parsing can resume. Logged as a decision in PLAN.md and spec §11.8.</p></div>
+<div class="bug"><span class="t">The limit of panic mode</span><p>If the file ends while tokens are still being skipped (say a <code>let</code> without <code>in</code> and no later <code>in</code>), Bison gives up there. Errors after that point show up only in the next run. That's the classic weakness of panic mode, and good material for the report's "how recovery works" part.</p></div>
 </section>
 
 <!-- ====================================================================== -->
@@ -1331,11 +1360,13 @@ tests/runtime/X.fpl   + X.expected    compiles and runs, then must stop with thi
   <tr><td><code>valid/lambdas</code></td><td>lambdas as arguments and as results, <code>if</code> choosing a lambda, calling a lambda directly</td></tr>
   <tr><td><code>runtime/div_by_zero</code></td><td>the message points at the <code>/</code>, goes to stderr, exit status 1; output printed before it still appears</td></tr>
   <tr><td><code>errors/lex_bad_char</code></td><td><code>@</code> is reported and skipped, with no follow-up error</td></tr>
-  <tr><td><code>errors/syntax_*</code> (3 files)</td><td>missing <code>then</code>, unexpected end of file, chained comparison</td></tr>
-  <tr><td><code>errors/type_*</code> (4 files)</td><td>wrong operand type, wrong argument count, unbound name, capture</td></tr>
+  <tr><td><code>errors/syntax_*</code> (5 files)</td><td>missing <code>then</code>, missing <code>in</code>, unclosed <code>(</code>, unexpected end of file, chained comparison</td></tr>
+  <tr><td><code>errors/type_*</code> (5 files)</td><td>wrong operand type, wrong argument count, unbound name, capture, <code>if</code> branches of different types</td></tr>
   <tr><td><code>recovery/three_type_errors</code></td><td>the spec's §8.2 example: 3 independent errors in one run</td></tr>
+  <tr><td><code>recovery/syntax_errors</code></td><td>3 syntax errors; the parser restarts at <code>then</code>, <code>in</code> and <code>fn</code></td></tr>
+  <tr><td><code>recovery/mixed_errors</code></td><td>a bad character plus 2 syntax errors; a type error in the same file is <em>not</em> reported, because checking is skipped after syntax errors</td></tr>
 </table></div>
-<p>Result on 2026-12-08: <b>17 passed, 0 failed</b>.</p>
+<p>Result on 2026-12-08: <b>22 passed, 0 failed</b>.</p>
 
 <h3>Three extra checks</h3>
 <ul>
@@ -1352,8 +1383,8 @@ tests/runtime/X.fpl   + X.expected    compiles and runs, then must stop with thi
 <div class="table-wrap"><table>
   <tr><th style="width:18%">When</th><th>Work</th></tr>
   <tr><td>Tue 2026-12-08</td><td><b>Done:</b> codegen for <code>if</code> (<code>br</code> + <code>phi</code>), <code>&amp;&amp;</code>/<code>||</code>, <code>/</code> with the division-by-zero check, <code>fun</code></td></tr>
-  <tr><td>Wed 2026-12-09</td><td>Panic-mode recovery in the parser; at least 5 syntax-error tests, 5 type-error tests, 3 recovery tests</td></tr>
-  <tr><td>Thu 2026-12-10</td><td>10+ valid tests, one 30+ line program, <code>examples/</code></td></tr>
+  <tr><td>Tue 2026-12-08</td><td><b>Done:</b> panic-mode recovery in the parser; 5 syntax-error tests, 5 type-error tests, 3 recovery tests</td></tr>
+  <tr><td>Wed 2026-12-09</td><td>10+ valid tests, one 30+ line program, <code>examples/</code></td></tr>
   <tr><td>Fri 2026-12-11</td><td><code>SPEC.md</code>, the LLM experiment, the BPE comparison</td></tr>
   <tr><td>Sat-Sun 12-12/13</td><td><code>REPORT.pdf</code>, README, packaging, a dry run from an empty folder, submit</td></tr>
   <tr><td>Mon 2026-12-14</td><td>Demo slide and rehearsal</td></tr>

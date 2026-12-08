@@ -288,7 +288,14 @@ prog.fpl:5:3: error: 'f' expects 1 argument, found 2 (Anka has no partial applic
 ```
 
 ### 8.3 Recovery
-- **Syntax (Phase 1): panic mode.** On a syntax error the parser reports it, skips tokens until a synchronizing token (`in`, `then`, `else`, `let`, `)`, `fn`, or end of file), and continues. It reports several independent errors in one run.
+- **Syntax (Phase 1): panic mode.** On a syntax error the parser reports it, skips tokens until a place where it can continue, and goes on parsing. Where it restarts depends on where the error is:
+  - inside an expression: at the next token that may follow that expression: `in`, `then`, `else`, `)` or `,`;
+  - in an `if` that lost its `then` (`if c 1 else 2`): at `else`;
+  - anywhere else (e.g. in a `fn` header): at the next `fn`, or the end of the file.
+
+  A new error within the next 3 tokens after a restart is not reported: it is almost always the same mistake seen again (a cascade). So one run reports several **independent** errors, each once.
+  - *Why `fn` and not `let`:* the directive's list (`in`, `then`, `else`, `let`, `)`, EOF) is written for its example grammar, where top-level definitions start with `let`. In Anka they start with `fn`, so `fn` takes that role. Inside an expression `let` can only *start* a new expression, never follow one, so it isn't a point where the parser can resume. Treating it as one would make the error on `let x = 1` (missing `in`) be followed by a second, fake error.
+  - *Limit:* if the file ends while tokens are still being skipped (for example a `let` without `in` with no later `in`), parsing stops there, and errors after that point are reported only in the next run.
 - **Types (Phase 2): the `error` type.** An expression that failed to check gets type `error`. `error` is accepted wherever any type is expected, without a new message, so one mistake gives **one** diagnostic, not a cascade.
 - Recovery only improves the report; a program with any error is **never** accepted.
 
@@ -405,6 +412,8 @@ fn main() -> int =
 6. **No statement separator `;`.** Sequencing is `let _ = e1 in e2`. *Kept out on purpose, for now:* it is the most likely thing an LLM will get wrong, which makes it a candidate for the "change one thing" step of the LLM experiment (with a better `unexpected character ';'` message as the other candidate).
 
 7. **A smaller language than v0.2: no `%`, no nested comments** (the student's choice in the review). *Rejected:* keeping them as cheap extras. Fewer operators make a smaller lexer, grammar and code generator (no `srem`, no comment-depth counter). The cost is measurable: if the LLM keeps writing `%` for gcd or is_prime, that is evidence for the experiment's "change one thing" step.
+
+8. **Recovery restarts at `fn`, not at `let`** (§8.3, 2026-12-08). *Rejected:* the directive's literal list with `let`. In Anka a `let` never follows an expression, so it is no place to resume, and using it made a missing `in` give a second, fake error. `fn` is what `let` is in the directive's grammar: the start of the next definition.
 
 **For humans and LLMs:** a small and regular grammar (11 keywords, one way to write each idea); explicit types at every function boundary; familiar call syntax; diagnostics that state the position, what was expected, what was found, and a fix.
 

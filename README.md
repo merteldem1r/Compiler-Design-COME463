@@ -98,7 +98,7 @@ prog.fpl:3:14: error: condition of 'if': expected bool, found int
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Project 1: lexer for Anka v0.2 (C-like)                                 | Done, submitted and frozen in [`projects/project-1/`](projects/project-1/) |
 | Language specification, Anka v1.0                                       | Done, reviewed 2026-11-27                                                  |
-| Phase 1: lexer update, parser, AST, `--emit-ast`, syntax error recovery | In progress: all but recovery done; walking skeleton runs (2026-12-08)     |
+| Phase 1: lexer update, parser, AST, `--emit-ast`, syntax error recovery | Done in code (2026-12-08); `SPEC.md` still to write                        |
 | Phase 2: type checker                                                   | In progress: all rules written, more tests needed                          |
 | Phase 3: LLVM code generation, runtime, full test suite                 | In progress: all features generate code (2026-12-08); test suite growing  |
 | Report, LLM experiment, demo                                            | Planned                                                                    |
@@ -152,7 +152,7 @@ make clean            # deletes build/
 ```
 
 > [!NOTE]
-> **Right now** every mode below works and every language feature generates code. Still missing: panic-mode recovery for syntax errors (the parser stops at the first one). Our `.ll` files carry no target triple, so `clang` warns that it is "overriding the module target triple"; `-Wno-override-module` silences only that warning.
+> **Right now** every mode below works and every language feature generates code. After a syntax error the parser recovers and reports the next independent error too. Our `.ll` files carry no target triple, so `clang` warns that it is "overriding the module target triple"; `-Wno-override-module` silences only that warning.
 
 ```bash
 ./build/fplc prog.fpl --emit-ast              # print the AST
