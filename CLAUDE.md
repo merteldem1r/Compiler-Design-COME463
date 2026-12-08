@@ -28,7 +28,7 @@ src/                         the compiler: lexer.l, parser.y, ast.{c,h}, check.{
                              diag.{c,h} (error_at: the one diagnostic printer), main.c (CLI)
 runtime.c                    print_int, print_bool; linked into every compiled program
 run_tests.sh                 builds fplc, runs tests/, verifies every .ll with opt, PASS/FAIL
-tests/                       valid/ errors/ recovery/: X.fpl + hand-computed X.expected
+tests/                       valid/ errors/ recovery/ runtime/: X.fpl + hand-computed X.expected
 .claude/
   rules/                     binding rules, loaded automatically (see index below)
   skills/wrap-up/            /wrap-up: end-of-session handoff

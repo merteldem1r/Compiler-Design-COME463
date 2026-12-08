@@ -39,7 +39,7 @@ paths:
 - ints are `i32` and wrap; bools are `i1`; function values are `ptr`.
 
 ## Tests
-- Layout fixed by the directive: `tests/valid/X.fpl` + `X.expected` (program stdout), `tests/errors/X.fpl` + `X.expected` (diagnostics), `tests/recovery/X.fpl` + `X.expected` (several diagnostics from one run). `./run_tests.sh` builds everything, runs all tests, prints PASS/FAIL.
+- Layout fixed by the directive: `tests/valid/X.fpl` + `X.expected` (program stdout), `tests/errors/X.fpl` + `X.expected` (diagnostics), `tests/recovery/X.fpl` + `X.expected` (several diagnostics from one run), plus our own `tests/runtime/X.fpl` + `X.expected` (a program that compiles, then must exit 1 with that stderr, e.g. division by zero). `./run_tests.sh` builds everything, runs all tests, prints PASS/FAIL.
 - Expected outputs are **hand-computed** (or from a reference interpreter), never produced by `fplc` itself.
 - Each test file starts with a comment listing the cases it covers. Cover valid programs, edge cases, and error cases.
 - A bug fix comes with a test that would have caught it, and a "Bugs hit" note for `docs/SESSION_LOG.md`.

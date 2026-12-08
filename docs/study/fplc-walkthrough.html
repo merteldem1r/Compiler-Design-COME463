@@ -346,7 +346,7 @@ details > div { padding: 4px 0 12px; }
   <dl class="g" id="g-ir"><dt>LLVM IR</dt><dd>A readable assembly language for an imaginary machine. clang can turn it into real machine code for any computer.<span class="tech">We write it as text into a <code>.ll</code> file.</span></dd></dl>
   <dl class="g" id="g-ssa"><dt>SSA (static single assignment)</dt><dd>Every value gets its own new name and is never changed. Like writing each intermediate result on a fresh, labelled card that you never erase.<span class="tech"><code>%t.1</code> is assigned once; the next result goes to <code>%t.2</code>.</span></dd></dl>
   <dl class="g" id="g-temp"><dt>Temporary (register)</dt><dd>A named slot holding one intermediate result, like <code>%t.2</code>.<span class="tech">LLVM has unlimited registers, so we just count up.</span></dd></dl>
-  <dl class="g" id="g-block"><dt>Basic block, label, <code>br</code>, <code>phi</code></dt><dd>A block is a run of instructions with one entry, named by a label. <code>br</code> jumps to a block; <code>phi</code> picks a value depending on which block we came from.<span class="tech">Needed for <code>if</code>; not done yet (Phase 3).</span></dd></dl>
+  <dl class="g" id="g-block"><dt>Basic block, label, <code>br</code>, <code>phi</code></dt><dd>A block is a run of instructions with one entry, named by a label. <code>br</code> jumps to a block; <code>phi</code> picks a value depending on which block we came from.<span class="tech">Used for <code>if</code>, <code>&amp;&amp;</code>, <code>||</code> and the division check (section 10).</span></dd></dl>
   <dl class="g" id="g-ptr"><dt>Function pointer (<code>ptr</code>)</dt><dd>The address of a function in memory. Passing a function as a value means passing its address.<span class="tech">In LLVM 15+ every pointer has the type <code>ptr</code>.</span></dd></dl>
   <dl class="g" id="g-linker"><dt>Linker</dt><dd>The last step of building: it joins compiled pieces and connects each call to the function's code, by name.<span class="tech">It connects our IR's call to <code>@print_int</code> with the C function in <code>runtime.c</code>.</span></dd></dl>
   <dl class="g" id="g-runtime"><dt>Runtime</dt><dd>Helper code that every compiled program needs while it runs.<span class="tech"><code>runtime.c</code>: printing for now, the division-by-zero handler later.</span></dd></dl>
@@ -399,7 +399,7 @@ details > div { padding: 4px 0 12px; }
 
   <div class="fstage"><div class="num">4</div><div>
     <div class="head"><span class="name">Code generator</span><span class="pill">src/codegen.c</span><span class="pill">--emit-ll</span></div>
-    <p class="desc">Walks the checked tree and writes <a class="term" href="#g-ir">LLVM IR</a> text: one LLVM function per Anka function, one instruction per operation. Rejects nothing (once finished), because the earlier stages already did.</p>
+    <p class="desc">Walks the checked tree and writes <a class="term" href="#g-ir">LLVM IR</a> text: one LLVM function per Anka function, one instruction per operation. Rejects nothing, because the earlier stages already did.</p>
     <p class="ana">Like writing the sentence down in the other language.</p>
   </div></div>
   <div class="fdata"><span class="arr"></span><span class="what"><b>prog.ll</b>: LLVM IR text</span></div>
@@ -570,10 +570,10 @@ bad.fpl:3:17: error: unbound variable 'y'                      <span class="c">&
   <tr><td><code>src/parser.y</code></td><td>307</td><td>Stage 2. The grammar; builds the AST; syntax-error messages. <span class="tag part">no recovery yet</span></td></tr>
   <tr><td><code>src/ast.h</code> + <code>ast.c</code></td><td>120 + 436</td><td>The tree's data types (<code>Node</code>, <code>Type</code>, <code>FnDef</code>), building, printing (<code>--emit-ast</code>), freeing. <span class="tag done">done</span></td></tr>
   <tr><td><code>src/check.h</code> + <code>check.c</code></td><td>14 + 421</td><td>Stage 3. Scopes, every type rule, the error messages. <span class="tag done">written</span></td></tr>
-  <tr><td><code>src/codegen.h</code> + <code>codegen.c</code></td><td>13 + 275</td><td>Stage 4. Writes LLVM IR. <span class="tag part">no if, &amp;&amp;, ||, /, fun yet</span></td></tr>
+  <tr><td><code>src/codegen.h</code> + <code>codegen.c</code></td><td>13 + 474</td><td>Stage 4. Writes LLVM IR, every language feature.</td></tr>
   <tr><td><code>src/diag.h</code> + <code>diag.c</code></td><td>15 + 19</td><td><code>error_at()</code>: the one function every stage uses to print an error.</td></tr>
   <tr><td><code>src/main.c</code></td><td>162</td><td>Reads the command line and runs the stages in order.</td></tr>
-  <tr><td><code>runtime.c</code></td><td>23</td><td><code>print_int</code> and <code>print_bool</code> in C; linked into every compiled program.</td></tr>
+  <tr><td><code>runtime.c</code></td><td>34</td><td><code>print_int</code>, <code>print_bool</code> and the division-by-zero handler in C; linked into every compiled program.</td></tr>
   <tr><td><code>run_tests.sh</code></td><td>81</td><td>Builds everything and runs every test; prints PASS/FAIL.</td></tr>
   <tr><td><code>Makefile</code></td><td>76</td><td>The build recipe for <code>build/fplc</code>.</td></tr>
   <tr><td><code>build/parser.tab.c</code>, <code>parser.tab.h</code>, <code>lex.yy.c</code></td><td></td><td>Written by Bison and Flex during the build. Never edited or committed. <span class="tag gen">generated</span></td></tr>
@@ -1190,15 +1190,87 @@ L.entry:
 </table></div>
 <p class="small muted"><b><code>zeroext</code></b>: every <code>i1</code> (bool) parameter is marked <code>zeroext</code>. C passes a <code>bool</code> widened to a full register filled with zeros, and <code>print_bool</code> is C code, so we follow the same convention everywhere. That keeps direct calls and calls through a pointer consistent.</p>
 
-<h3>Not done yet, and why these are the harder part</h3>
-<div class="todo"><span class="t">Not done yet (planned for 2026-12-10)</span>
-<ul>
-  <li><b><code>if c then a else b</code></b> needs several <a class="term" href="#g-block">blocks</a>: <code>br i1 %c, label %then, label %else</code> jumps to one of two blocks, each computes its value, both jump to a join block, and there a <code>phi</code> picks "a if we came from then, b if we came from else". <code>phi</code> is how SSA merges two values.</li>
-  <li><b><code>&amp;&amp;</code> and <code>||</code></b> use the same pattern, so the right side is only computed when it's needed (short-circuit).</li>
-  <li><b><code>/</code></b> needs a check first: if the divisor is 0, call a runtime function that prints the error and exits with 1. And <code>-2147483648 / -1</code> is undefined in LLVM, so it gets its own check.</li>
-  <li><b><code>fun</code></b> becomes a hidden top-level function ("lambda lifting"), and the lambda's value is its address. Easy, because the checker already ensured lambdas capture nothing.</li>
-</ul>
-<p>Until then, these report <code>code generation for 'if' is not implemented yet</code>, exit with 1, and <code>main.c</code> deletes the half-written <code>.ll</code>. A clear failure instead of wrong code.</p></div>
+<h3>The four harder pieces: code that jumps</h3>
+<p>Everything above runs in a straight line: one instruction after another. <code>if</code>, <code>&amp;&amp;</code>, <code>||</code> and <code>/</code> are different, because the program has to <b>choose</b> which instructions run. For that, a function is cut into several <a class="term" href="#g-block">blocks</a>, and <code>br</code> jumps between them.</p>
+
+<h3><code>if</code>: branch, then join with <code>phi</code></h3>
+<p>Here is what <code>fplc</code> now writes for <code>fact</code>. It is the same shape as the IR in the professor's directive (§3):</p>
+<div class="code"><div class="head"><b>fplc fact.fpl --emit-ll</b><span>real output</span></div>
+<pre><code>fn fact(n: int) -&gt; int = if n &lt;= 1 then 1 else n * fact(n - 1)
+
+define i32 @anka.fact(i32 %n) {
+L.entry:
+  %t.1 = icmp sle i32 %n, 1                                 <span class="c">; the condition</span>
+  br i1 %t.1, label %L.then.1, label %L.else.1              <span class="c">; true: go to then, false: go to else</span>
+L.then.1:
+  br label %L.join.1                                        <span class="c">; the value is just 1, nothing to compute</span>
+L.else.1:
+  %t.2 = sub i32 %n, 1
+  %t.3 = call i32 @anka.fact(i32 %t.2)
+  %t.4 = mul i32 %n, %t.3
+  br label %L.join.1
+L.join.1:
+  %t.5 = phi i32 [ 1, %L.then.1 ], [ %t.4, %L.else.1 ]      <span class="c">; 1 if we came from then, %t.4 if from else</span>
+  ret i32 %t.5
+}</code></pre></div>
+<div class="plain"><span class="t">In plain words</span><p>Think of a road that splits in two and joins again. At the join, a sign (<code>phi</code>) asks "which road did you come from?" and hands out the matching value. SSA needs this, because no variable can be assigned in both branches: each name gets exactly one value, so <code>phi</code> creates a <em>new</em> name that takes the right one.</p></div>
+<div class="key"><span class="t">The one tricky detail: which block really jumps to the join?</span><p>In <code>if a then (if b then 1 else 2) else 3</code>, the then-side contains its own <code>if</code>, so it <b>ends</b> in block <code>L.join.2</code>, not in <code>L.then.1</code>. A <code>phi</code> must name the block that actually jumps in, or <code>opt</code> rejects the IR. So the code keeps <code>cur_label</code> (the block being written right now) and reads it at the <b>end</b> of each branch:</p></div>
+<div class="code"><div class="head"><b>src/codegen.c</b><span>real code, gen_if</span></div>
+<pre><code>    Value c = gen_expr(n-&gt;as.if_e.cond);
+    int k = next_label++;                   <span class="c">/* this if's number: L.then.k, L.else.k, L.join.k */</span>
+    emit_branch(c, "then", "else", k);
+
+    start_block("then", k);
+    Value a = gen_expr(n-&gt;as.if_e.then_e);
+    strcpy(then_end, cur_label);            <span class="c">/* where the then-side really ended */</span>
+    fprintf(out, "  br label %%L.join.%d\n", k);
+
+    start_block("else", k);
+    Value b = gen_expr(n-&gt;as.if_e.else_e);
+    strcpy(else_end, cur_label);
+    fprintf(out, "  br label %%L.join.%d\n", k);
+
+    start_block("join", k);                 <span class="c">/* then: %t.N = phi [ a, then_end ], [ b, else_end ] */</span></code></pre></div>
+
+<h3><code>&amp;&amp;</code> and <code>||</code>: the same pattern, with one side skipped</h3>
+<p>"Short-circuit" means the right side runs only if it can still change the answer. For <code>a &amp;&amp; b</code>: if <code>a</code> is false, the answer is false whatever <code>b</code> is, so we jump straight to the end. For <code>a || b</code> it's the same with true.</p>
+<div class="code"><div class="head"><b>false &amp;&amp; loud(true)</b><span>shape of the output</span></div>
+<pre><code>  br i1 false, label %L.rhs.1, label %L.end.1     <span class="c">; a is false: skip the right side</span>
+L.rhs.1:
+  %t.1 = call i1 @anka.loud(i1 zeroext true)    <span class="c">; only runs when a was true</span>
+  br label %L.end.1
+L.end.1:
+  %t.2 = phi i1 [ false, %L.entry ], [ %t.1, %L.rhs.1 ]</code></pre></div>
+<p class="small muted">Why not LLVM's <code>and</code> instruction? It always computes both sides. The spec (§6) says <code>b != 0 &amp;&amp; a / b &gt; 10</code> must be safe when <code>b</code> is 0, so the division must not run. The test <code>valid/short_circuit</code> checks exactly that, and also that <code>loud()</code> prints only when it should.</p>
+
+<h3><code>/</code>: check the divisor first</h3>
+<div class="code"><div class="head"><b>a / b</b><span>shape of the output</span></div>
+<pre><code>  %t.1 = icmp eq i32 %b, 0
+  br i1 %t.1, label %L.divzero.1, label %L.divok.1
+L.divzero.1:
+  call void @anka_div_by_zero(ptr @anka.src, i32 5, i32 16)  <span class="c">; file, line, column of the '/'</span>
+  unreachable                                               <span class="c">; "we never get here": the runtime exits</span>
+L.divok.1:
+  %t.2 = icmp eq i32 %b, -1
+  %t.3 = select i1 %t.2, i32 1, i32 %b       <span class="c">; divide by 1 instead of -1</span>
+  %t.4 = sdiv i32 %a, %t.3                   <span class="c">; s = signed; rounds toward zero (-7 / 2 = -3)</span>
+  %t.5 = sub i32 0, %a                       <span class="c">; -a</span>
+  %t.6 = select i1 %t.2, i32 %t.5, i32 %t.4  <span class="c">; b was -1 ? -a : a / b</span></code></pre></div>
+<div class="plain"><span class="t">In plain words</span><p><b>Division by zero:</b> before dividing we ask "is the divisor 0?". If yes, we call a small C function in <code>runtime.c</code> that prints <code>file:line:col: runtime error: division by zero</code> to stderr and exits with 1, as the directive requires. The file name is stored inside the program as a text constant <code>@anka.src</code>.</p>
+<p><b>The <code>-1</code> trick:</b> the smallest int, -2147483648, divided by -1 should be +2147483648, which doesn't fit in 32 bits. LLVM calls that "undefined behaviour": the program may crash. But <code>x / -1</code> is just <code>-x</code>, and <code>0 - x</code> wraps around safely (the answer is -2147483648 again, just like <code>+</code> overflow). So for -1 we never divide; <code>select</code> (an "if" that picks between two values without jumping) chooses <code>-x</code> instead.</p></div>
+
+<h3><code>fun</code>: lambda lifting</h3>
+<p>An anonymous function can't be written in the middle of another function's code. So when <code>gen_fun</code> meets a <code>fun</code>, it only gives it a number and puts it on a waiting list; its value is its address, <code>@anka.fun.N</code>. After all the named functions are written, the waiting ones are written as ordinary hidden top-level functions:</p>
+<div class="code"><div class="head"><b>tests/valid/lambdas.fpl, line 11: twice(fun (n: int) -&gt; n * n, 3)</b><span>real output</span></div>
+<pre><code>  %t.1 = call i32 @anka.twice(ptr @anka.fun.2, i32 3)    <span class="c">; inside main: pass the address</span>
+...
+; fun at 11:27                                            <span class="c">; N = 2: pick has fun.0, fun.1</span>
+define i32 @anka.fun.2(i32 %n) {                          <span class="c">; written later, at top level</span>
+L.entry:
+  %t.1 = mul i32 %n, %n
+  ret i32 %t.1
+}</code></pre></div>
+<div class="key"><span class="t">Why this is allowed: no captures</span><p>A lifted function sits outside the function it came from, so it can't see that function's variables. That's fine, because the checker already rejects any lambda that uses an outer variable (the capture check in section 9). Supporting captures would need closures, which is a bonus item.</p></div>
 </section>
 
 <!-- ====================================================================== -->
@@ -1216,6 +1288,13 @@ int print_bool(bool b)
 {
     printf("%s\n", b ? "true" : "false");
     return 0;
+}
+
+void anka_div_by_zero(const char *file, int line, int col)
+{
+    fflush(stdout);   <span class="c">/* show what the program printed so far first */</span>
+    fprintf(stderr, "%s:%d:%d: runtime error: division by zero\n", file, line, col);
+    exit(1);
 }</code></pre></div>
 <div class="plain"><span class="t">In plain words</span><p>Our IR only says "there is a function <code>@print_int</code> somewhere" (<code>declare</code>). When clang builds <code>prog.ll</code> and <code>runtime.c</code> together, the <a class="term" href="#g-linker">linker</a> finds a function with exactly that name in <code>runtime.c</code> and connects the call to it, like looking up a name in a phone book. That's why built-ins keep their plain C names.</p></div>
 <div class="code"><div class="head"><b>terminal</b></div>
@@ -1231,11 +1310,13 @@ int print_bool(bool b)
 <div class="code"><div class="head"><b>tests/</b></div>
 <pre><code>tests/valid/X.fpl     + X.expected    what the program must print
 tests/errors/X.fpl    + X.expected    the exact error message(s) fplc must print
-tests/recovery/X.fpl  + X.expected    several errors from one run, no cascades</code></pre></div>
+tests/recovery/X.fpl  + X.expected    several errors from one run, no cascades
+tests/runtime/X.fpl   + X.expected    compiles and runs, then must stop with this error</code></pre></div>
 <p><code>./run_tests.sh</code> (or <code>make test</code>) builds the compiler and then, for each test:</p>
 <ul>
   <li><b>valid</b>: compile with <code>--emit-ll</code>, verify the IR with <code>opt -passes=verify</code> (LLVM's own correctness checker), link with clang, run it, and compare what it printed with <code>X.expected</code>. The exit status must be 0.</li>
   <li><b>errors and recovery</b>: run <code>fplc --check</code> from <em>inside</em> the test's folder (so messages start with <code>X.fpl:</code> instead of a long path). The exit status must be 1, and the messages must match <code>X.expected</code> exactly.</li>
+  <li><b>runtime</b>: compile, verify and link like a valid test, but the program must stop with exit status 1 and print exactly <code>X.expected</code> on stderr. This folder is our own addition: the directive asks for a division-by-zero test, and none of its three folders fits one.</li>
 </ul>
 <div class="key"><span class="t">Key idea: expected outputs are worked out by hand</span><p>Every <code>.expected</code> file was written from the spec, with columns counted character by character, <b>before</b> running the compiler. If we copied the compiler's own output, the test would only prove that the compiler agrees with itself.</p></div>
 
@@ -1244,18 +1325,23 @@ tests/recovery/X.fpl  + X.expected    several errors from one run, no cascades</
   <tr><td><code>valid/print42</code></td><td>the walking skeleton: the smallest program</td></tr>
   <tr><td><code>valid/arith_precedence</code></td><td><code>*</code> before <code>+</code>, left-associative <code>-</code>, unary minus, overflow wraps, shadowing, <code>x - -x</code></td></tr>
   <tr><td><code>valid/functions</code></td><td>2-parameter calls, calling a function defined later, function values, a built-in as a value, <code>f()(x)</code>, <code>print_bool</code>, <code>!</code></td></tr>
+  <tr><td><code>valid/if_recursion</code></td><td><code>if</code> as an expression, recursion (<code>fact</code>, <code>fib</code>), mutual recursion (<code>is_even</code> / <code>is_odd</code>), nested <code>if</code></td></tr>
+  <tr><td><code>valid/short_circuit</code></td><td>the right side of <code>&amp;&amp;</code>/<code>||</code> runs only when needed; a guarded division by zero never happens</td></tr>
+  <tr><td><code>valid/division</code></td><td>rounding toward zero, <code>gcd</code>, <code>x / -1</code>, and -2147483648 / -1 wrapping</td></tr>
+  <tr><td><code>valid/lambdas</code></td><td>lambdas as arguments and as results, <code>if</code> choosing a lambda, calling a lambda directly</td></tr>
+  <tr><td><code>runtime/div_by_zero</code></td><td>the message points at the <code>/</code>, goes to stderr, exit status 1; output printed before it still appears</td></tr>
   <tr><td><code>errors/lex_bad_char</code></td><td><code>@</code> is reported and skipped, with no follow-up error</td></tr>
   <tr><td><code>errors/syntax_*</code> (3 files)</td><td>missing <code>then</code>, unexpected end of file, chained comparison</td></tr>
   <tr><td><code>errors/type_*</code> (4 files)</td><td>wrong operand type, wrong argument count, unbound name, capture</td></tr>
   <tr><td><code>recovery/three_type_errors</code></td><td>the spec's §8.2 example: 3 independent errors in one run</td></tr>
 </table></div>
-<p>Result on 2026-12-08: <b>12 passed, 0 failed</b>.</p>
+<p>Result on 2026-12-08: <b>17 passed, 0 failed</b>.</p>
 
 <h3>Three extra checks</h3>
 <ul>
-  <li><b>Truncation:</b> every test file cut off at every possible position, in every mode: 9,693 runs, <b>0 crashes</b>. The directive requires that a cut-off file never crashes the compiler.</li>
+  <li><b>Truncation:</b> every test file cut off at every possible position, in every mode: 20,742 runs, <b>0 crashes</b>. The directive requires that a cut-off file never crashes the compiler.</li>
   <li><b>Memory:</b> the macOS <code>leaks</code> tool found <b>0 leaks</b> on a valid program, a program with type errors, and one with a syntax error.</li>
-  <li><b>Mutation:</b> changing <code>add</code> to <code>sub</code> in codegen on purpose made 2 tests fail, so the suite really checks the output. The professor will try this at the demo. Lesson learned: after changing a file back, run <code>make clean</code> first, or <code>make</code> may keep the old build because of file timestamps.</li>
+  <li><b>Mutation:</b> changing <code>add</code> to <code>sub</code> in codegen on purpose made 4 tests fail, so the suite really checks the output. The professor will try this at the demo. Lesson learned: after changing a file back, run <code>make clean</code> first, or <code>make</code> may keep the old build because of file timestamps.</li>
 </ul>
 </section>
 
@@ -1265,8 +1351,9 @@ tests/recovery/X.fpl  + X.expected    several errors from one run, no cascades</
 <p class="section-sub">The plan from here to the demo.</p>
 <div class="table-wrap"><table>
   <tr><th style="width:18%">When</th><th>Work</th></tr>
+  <tr><td>Tue 2026-12-08</td><td><b>Done:</b> codegen for <code>if</code> (<code>br</code> + <code>phi</code>), <code>&amp;&amp;</code>/<code>||</code>, <code>/</code> with the division-by-zero check, <code>fun</code></td></tr>
   <tr><td>Wed 2026-12-09</td><td>Panic-mode recovery in the parser; at least 5 syntax-error tests, 5 type-error tests, 3 recovery tests</td></tr>
-  <tr><td>Thu 2026-12-10</td><td>Codegen for <code>if</code> (<code>br</code> + <code>phi</code>), <code>&amp;&amp;</code>/<code>||</code>, <code>/</code> with the division-by-zero check, <code>fun</code>; 10+ valid tests, one 30+ line program, <code>examples/</code></td></tr>
+  <tr><td>Thu 2026-12-10</td><td>10+ valid tests, one 30+ line program, <code>examples/</code></td></tr>
   <tr><td>Fri 2026-12-11</td><td><code>SPEC.md</code>, the LLM experiment, the BPE comparison</td></tr>
   <tr><td>Sat-Sun 12-12/13</td><td><code>REPORT.pdf</code>, README, packaging, a dry run from an empty folder, submit</td></tr>
   <tr><td>Mon 2026-12-14</td><td>Demo slide and rehearsal</td></tr>
@@ -1286,6 +1373,12 @@ tests/recovery/X.fpl  + X.expected    several errors from one run, no cascades</
 
 <details><summary>How does your lexer know the column of a token?</summary><div>
 <p><code>YY_USER_ACTION</code> runs <code>set_location()</code> before every rule. It saves the current column as the token's start, then walks the token's text: one column per character, back to 1 after a newline. Flex skips this hook for the end-of-file rule, so that rule sets the position by hand. That was a real bug.</p></div></details>
+
+<details><summary>What does <code>phi</code> do, and why does SSA need it?</summary><div>
+<p>In SSA every name is assigned exactly once, so the two branches of an <code>if</code> can't both write "the result". Each branch computes its own value, both jump to a join block, and there <code>phi</code> picks the value belonging to the block we came from. The labels in the <code>phi</code> must be the blocks that really jump in, which is why <code>gen_if</code> reads <code>cur_label</code> at the end of each branch.</p></div></details>
+
+<details><summary>How does your compiler handle <code>-2147483648 / -1</code>?</summary><div>
+<p><code>sdiv</code> with that input is undefined behaviour in LLVM, because the true answer doesn't fit in 32 bits. Since <code>x / -1</code> equals <code>-x</code>, we never divide by -1: <code>select</code> divides by 1 instead and then picks <code>0 - x</code>, which wraps to -2147483648, the same as any other overflow.</p></div></details>
 
 <details><summary>Why does the lexer copy names with <code>strdup</code>?</summary><div>
 <p><code>yytext</code> is a buffer Flex reuses for the next token. To keep a name after that, it must be copied into memory of its own. The AST then owns the copy and frees it.</p></div></details>

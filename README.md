@@ -100,7 +100,7 @@ prog.fpl:3:14: error: condition of 'if': expected bool, found int
 | Language specification, Anka v1.0                                       | Done, reviewed 2026-11-27                                                  |
 | Phase 1: lexer update, parser, AST, `--emit-ast`, syntax error recovery | In progress: all but recovery done; walking skeleton runs (2026-12-08)     |
 | Phase 2: type checker                                                   | In progress: all rules written, more tests needed                          |
-| Phase 3: LLVM code generation, runtime, full test suite                 | In progress: no `if`, `&&`/`\|\|`, `/`, `fun` yet                          |
+| Phase 3: LLVM code generation, runtime, full test suite                 | In progress: all features generate code (2026-12-08); test suite growing  |
 | Report, LLM experiment, demo                                            | Planned                                                                    |
 
 The schedule, the detailed checklist and the decisions log are in [`docs/PLAN.md`](docs/PLAN.md).
@@ -152,7 +152,7 @@ make clean            # deletes build/
 ```
 
 > [!NOTE]
-> **Right now** every mode below works, but code generation does not yet handle `if`, `&&`, `||`, `/` or `fun`: it reports "not implemented yet" for them. Our `.ll` files carry no target triple, so `clang` warns that it is "overriding the module target triple"; `-Wno-override-module` silences only that warning.
+> **Right now** every mode below works and every language feature generates code. Still missing: panic-mode recovery for syntax errors (the parser stops at the first one). Our `.ll` files carry no target triple, so `clang` warns that it is "overriding the module target triple"; `-Wno-override-module` silences only that warning.
 
 ```bash
 ./build/fplc prog.fpl --emit-ast              # print the AST
@@ -170,6 +170,7 @@ clang -Wno-override-module prog.ll runtime.c -o prog && ./prog   # build and run
 | Project 1 (frozen) | `projects/project-1/code/tests/` | `make -C projects/project-1/code test` | 8 files, 34 numbered lexer cases, each compared with a hand-checked expected output |
 | Valid programs     | `tests/valid/`                   | `./run_tests.sh`                       | the program's output                                                                |
 | Error programs     | `tests/errors/`                  | `./run_tests.sh`                       | the exact error messages                                                            |
+| Runtime errors     | `tests/runtime/`                 | `./run_tests.sh`                       | the program stops with exit status 1 and the exact message (division by zero)       |
 | Recovery           | `tests/recovery/`                | `./run_tests.sh`                       | several errors reported in one run, with no cascades                                |
 
 Expected outputs are worked out by hand, never copied from the compiler itself. `run_tests.sh` also checks every generated `.ll` file with `opt -passes=verify`.
@@ -181,9 +182,9 @@ Expected outputs are worked out by hand, never copied from the compiler itself. 
 ├── README.md                 this file
 ├── Makefile                  make · make test · make tools · make hooks · make clean
 ├── src/                      the compiler: lexer.l, parser.y, ast, check, codegen, diag, main.c
-├── runtime.c                 print_int, print_bool (linked into every program)
+├── runtime.c                 print_int, print_bool, the division-by-zero handler
 ├── run_tests.sh              builds fplc and runs every test
-├── tests/                    valid/ · errors/ · recovery/
+├── tests/                    valid/ · errors/ · recovery/ · runtime/
 ├── docs/
 │   ├── LANGUAGE.md           Anka v1.0 specification, the source of truth
 │   ├── PLAN.md               current plan, checklist, decisions, bugs found
