@@ -1,0 +1,1404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How fplc works: a guided walkthrough of the Anka compiler</title>
+<style>
+/* ---------- colours: light by default, dark from the system or the toggle ---------- */
+:root {
+  --bg: #f7f6f2; --panel: #ffffff; --panel-2: #f1efe9; --ink: #1d2126; --muted: #5f6872;
+  --line: #e2ded5; --line-strong: #c9c3b6;
+  --accent: #b5441c; --accent-soft: #f7e6dc;
+  --code-bg: #f3f1eb; --code-ink: #24292f;
+  --plain: #1f6f62; --plain-soft: #e1f1ed;
+  --c: #2c5d8f; --c-soft: #e3edf8;
+  --bug: #8a5a00; --bug-soft: #fbf0d6;
+  --todo: #6b6f76; --todo-soft: #eeeeec;
+  --ok: #2f6f3e; --ok-soft: #e3f1e5;
+}
+:root[data-theme="dark"] {
+  --bg: #15171a; --panel: #1c1f23; --panel-2: #22262b; --ink: #e7e4dd; --muted: #9ba4ae;
+  --line: #2e3238; --line-strong: #444a52;
+  --accent: #ec8a62; --accent-soft: #3a261d;
+  --code-bg: #1f2328; --code-ink: #e1e4e8;
+  --plain: #6fcfbc; --plain-soft: #193330;
+  --c: #86b7e8; --c-soft: #1b2a3a;
+  --bug: #e5b552; --bug-soft: #382d15;
+  --todo: #a4a9b0; --todo-soft: #26292d;
+  --ok: #82c992; --ok-soft: #1d3223;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15171a; --panel: #1c1f23; --panel-2: #22262b; --ink: #e7e4dd; --muted: #9ba4ae;
+    --line: #2e3238; --line-strong: #444a52;
+    --accent: #ec8a62; --accent-soft: #3a261d;
+    --code-bg: #1f2328; --code-ink: #e1e4e8;
+    --plain: #6fcfbc; --plain-soft: #193330;
+    --c: #86b7e8; --c-soft: #1b2a3a;
+    --bug: #e5b552; --bug-soft: #382d15;
+    --todo: #a4a9b0; --todo-soft: #26292d;
+    --ok: #82c992; --ok-soft: #1d3223;
+  }
+}
+
+/* ---------- base ---------- */
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+       font: 17px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+       -webkit-font-smoothing: antialiased; }
+#progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: var(--accent); z-index: 10; }
+
+.layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); }
+
+/* ---------- sidebar ---------- */
+nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 28px 16px 32px 22px;
+      border-right: 1px solid var(--line); background: var(--panel); font-size: 14.5px; line-height: 1.4; }
+nav .brand { font-weight: 700; font-size: 16px; }
+nav .sub { color: var(--muted); font-size: 12.5px; margin: 2px 0 16px; }
+nav ol { list-style: none; padding: 0; margin: 0; }
+nav li a { display: flex; gap: 10px; align-items: baseline; color: var(--ink); text-decoration: none;
+           padding: 6px 10px; border-radius: 7px; }
+nav li a:hover { background: var(--panel-2); }
+nav li a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+nav li a .n { color: var(--muted); min-width: 1.4em; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+nav li a.active .n { color: var(--accent); }
+nav li a .dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--line-strong); flex: none; align-self: center; }
+nav li a.read .dot { background: var(--ok); border-color: var(--ok); }
+nav .tools { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+button.small-btn { font: inherit; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line);
+                   border-radius: 7px; padding: 6px 10px; cursor: pointer; text-align: left; }
+button.small-btn:hover { border-color: var(--line-strong); }
+nav .legend { margin-top: 16px; font-size: 12.5px; color: var(--muted); }
+nav .legend div { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
+nav .legend i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+
+/* ---------- main column ---------- */
+main { padding: 48px 56px 140px; min-width: 0; }
+.content { max-width: 840px; margin: 0 auto; }
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--line); }
+  main { padding: 28px 18px 100px; }
+}
+
+h1 { font-size: 38px; line-height: 1.15; margin: 0 0 12px; letter-spacing: -0.02em; }
+section { padding-top: 8px; margin-top: 72px; }
+section:first-of-type { margin-top: 36px; }
+h2 { font-size: 28px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -0.015em; display: flex; align-items: baseline; gap: 14px; }
+h2 .n { color: var(--accent); font-variant-numeric: tabular-nums; }
+h2 .mark { margin-left: auto; font-size: 13px; font-weight: 500; letter-spacing: 0; }
+.section-sub { color: var(--muted); margin: 0 0 22px; font-size: 16px; }
+h3 { font-size: 20px; margin: 40px 0 8px; letter-spacing: -0.01em; }
+h4 { font-size: 16px; margin: 22px 0 4px; }
+p { margin: 12px 0; }
+ul, ol { padding-left: 24px; margin: 10px 0; }
+li { margin: 6px 0; }
+strong, b { font-weight: 650; }
+.lead { font-size: 19px; color: var(--muted); }
+a { color: var(--accent); }
+a.term { color: inherit; text-decoration: underline dotted var(--accent); text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+a.term:hover { color: var(--accent); }
+
+code { font: 0.86em/1.5 "SF Mono", ui-monospace, Menlo, Consolas, monospace; background: var(--code-bg);
+       padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line); white-space: nowrap; }
+pre { font: 13.5px/1.6 "SF Mono", ui-monospace, Menlo, Consolas, monospace; background: var(--code-bg); color: var(--code-ink);
+      border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; overflow-x: auto; margin: 0; }
+pre code { background: none; border: none; padding: 0; font-size: inherit; white-space: pre; }
+pre .c { color: var(--muted); }
+pre .k { color: var(--accent); font-weight: 600; }
+.code { margin: 16px 0; }
+.code .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted);
+              background: var(--panel-2); border: 1px solid var(--line); border-bottom: none; border-radius: 10px 10px 0 0; padding: 6px 14px; }
+.code .head b { color: var(--ink); font-weight: 600; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; }
+.code .head + pre { border-radius: 0 0 10px 10px; }
+
+table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 16px 0; font-size: 15px; line-height: 1.55;
+        border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: none; }
+th { font-size: 12.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; background: var(--panel-2); }
+td code { white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+
+/* ---------- callouts ---------- */
+.plain, .key, .cref, .bug, .todo { border-radius: 0 10px 10px 0; padding: 14px 20px 14px 18px; margin: 22px 0; }
+.plain > .t, .key > .t, .cref > .t, .bug > .t, .todo > .t {
+  display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 2px; }
+.plain p, .key p, .cref p, .bug p, .todo p { margin: 6px 0 0; }
+.plain ul, .todo ul { margin: 6px 0 0; }
+.plain code, .key code, .cref code, .bug code, .todo code { background: rgba(127,127,127,0.10); border-color: transparent; }
+.plain { background: var(--plain-soft); border-color: transparent; border-left: 4px solid var(--plain); }
+.plain > .t { color: var(--plain); }
+.key { background: var(--accent-soft); border-color: transparent; border-left: 4px solid var(--accent); }
+.key > .t { color: var(--accent); }
+.cref { background: var(--c-soft); border-color: transparent; border-left: 4px solid var(--c); }
+.cref > .t { color: var(--c); }
+.bug { background: var(--bug-soft); border-color: transparent; border-left: 4px solid var(--bug); }
+.bug > .t { color: var(--bug); }
+.todo { background: var(--todo-soft); border-color: transparent; border-left: 4px solid var(--todo); }
+.todo > .t { color: var(--todo); }
+
+/* in -> out strip at the top of each stage section */
+.io { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0; align-items: stretch; margin: 8px 0 24px;
+      border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.io > div { padding: 10px 16px; font-size: 14.5px; }
+.io .lbl { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+.io .mid { display: flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent);
+           font-weight: 700; padding: 10px 18px; white-space: nowrap; }
+@media (max-width: 640px) { .io { grid-template-columns: 1fr; } }
+
+/* ---------- vertical pipeline ---------- */
+.flow { margin: 24px 0; }
+.fstage { display: grid; grid-template-columns: 44px 1fr; gap: 16px; background: var(--panel); border: 1px solid var(--line);
+          border-radius: 12px; padding: 16px 18px; }
+.fstage .num { width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+               display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; }
+.fstage .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.fstage .name { font-weight: 700; font-size: 18px; }
+.fstage .desc { margin: 4px 0 0; }
+.fstage .ana { margin: 6px 0 0; color: var(--muted); font-size: 15px; }
+.fdata { display: grid; grid-template-columns: 44px 1fr; gap: 16px; padding: 6px 18px; align-items: center; }
+.fdata .arr { justify-self: center; width: 2px; height: 34px; background: var(--line-strong); position: relative; }
+.fdata .arr::after { content: ""; position: absolute; bottom: -2px; left: -4px; border: 5px solid transparent; border-top: 7px solid var(--line-strong); border-bottom: none; }
+.fdata .what { font-size: 14px; color: var(--muted); }
+.fdata .what b { color: var(--ink); }
+.pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--line);
+        color: var(--muted); background: var(--panel-2); font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+
+/* ---------- glossary ---------- */
+.gloss { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0 8px; }
+@media (max-width: 760px) { .gloss { grid-template-columns: 1fr; } }
+.gloss dl { margin: 0; }
+.g { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; scroll-margin-top: 24px; }
+.g:target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.g dt { font-weight: 700; }
+.g dd { margin: 3px 0 0; font-size: 15px; line-height: 1.55; }
+.g dd .tech { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+.gl-group { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 26px 0 0; }
+
+/* ---------- pictures ---------- */
+figure { margin: 20px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; text-align: center; }
+svg .nd rect { fill: var(--panel-2); stroke: var(--line-strong); stroke-width: 1.2; }
+svg .nd.hl rect { fill: var(--accent-soft); stroke: var(--accent); }
+svg .nd text { fill: var(--ink); font: 600 13px "SF Mono", ui-monospace, Menlo, monospace; text-anchor: middle; dominant-baseline: central; }
+svg .ed { stroke: var(--line-strong); stroke-width: 1.4; fill: none; }
+svg .el { fill: var(--muted); font: 11.5px -apple-system, Helvetica, Arial, sans-serif; text-anchor: middle; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+.two figure { margin: 0; }
+
+/* scope stacks */
+.stacks { display: flex; flex-wrap: wrap; gap: 18px; margin: 16px 0; }
+.stack { flex: 1 1 200px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.stack .cap { font-size: 13.5px; color: var(--muted); margin-bottom: 8px; min-height: 2.6em; }
+.stack .items { display: flex; flex-direction: column-reverse; gap: 4px; }
+.stack .it { font: 13px "SF Mono", ui-monospace, Menlo, monospace; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+.stack .it.hit { background: var(--accent-soft); border-color: var(--accent); }
+.stack .it.bad { background: var(--bug-soft); border-color: var(--bug); }
+.stack .floor { border-bottom: 3px solid var(--accent); padding-bottom: 6px; margin-bottom: 2px; font-size: 11.5px; color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.stack .bottom { font-size: 11.5px; color: var(--muted); text-align: center; border-top: 2px solid var(--line-strong); padding-top: 3px; }
+
+details { border: 1px solid var(--line); border-radius: 10px; padding: 0 16px; margin: 10px 0; background: var(--panel); }
+details summary { cursor: pointer; font-weight: 600; padding: 12px 0; list-style-position: outside; }
+details[open] summary { border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+details > div { padding: 4px 0 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 14.5px; }
+.tag { display: inline-block; font-size: 11.5px; font-weight: 650; padding: 1px 9px; border-radius: 999px; white-space: nowrap; }
+.tag.done { background: var(--ok-soft); color: var(--ok); }
+.tag.part { background: var(--bug-soft); color: var(--bug); }
+.tag.gen { background: var(--c-soft); color: var(--c); }
+.steps-num { counter-reset: st; list-style: none; padding-left: 0; }
+.steps-num > li { counter-increment: st; position: relative; padding-left: 40px; margin: 12px 0; }
+.steps-num > li::before { content: counter(st); position: absolute; left: 0; top: 1px; width: 26px; height: 26px; border-radius: 50%;
+                          background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13.5px;
+                          display: flex; align-items: center; justify-content: center; }
+.footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<div class="layout">
+
+<nav aria-label="Contents">
+  <div class="brand">How fplc works</div>
+  <div class="sub">Anka compiler walkthrough · code as of 2026-12-08</div>
+  <ol id="toc">
+    <li><a href="#start"><span class="n">0</span>Start here<span class="dot"></span></a></li>
+    <li><a href="#words"><span class="n">1</span>Words you will meet<span class="dot"></span></a></li>
+    <li><a href="#big"><span class="n">2</span>The big picture<span class="dot"></span></a></li>
+    <li><a href="#trace"><span class="n">3</span>One program, start to end<span class="dot"></span></a></li>
+    <li><a href="#files"><span class="n">4</span>The files and the build<span class="dot"></span></a></li>
+    <li><a href="#main"><span class="n">5</span>main.c and diag.c<span class="dot"></span></a></li>
+    <li><a href="#lexer"><span class="n">6</span>The lexer<span class="dot"></span></a></li>
+    <li><a href="#parser"><span class="n">7</span>The parser<span class="dot"></span></a></li>
+    <li><a href="#ast"><span class="n">8</span>The AST and types<span class="dot"></span></a></li>
+    <li><a href="#check"><span class="n">9</span>The type checker<span class="dot"></span></a></li>
+    <li><a href="#codegen"><span class="n">10</span>The code generator<span class="dot"></span></a></li>
+    <li><a href="#runtime"><span class="n">11</span>runtime.c and linking<span class="dot"></span></a></li>
+    <li><a href="#tests"><span class="n">12</span>Tests<span class="dot"></span></a></li>
+    <li><a href="#left"><span class="n">13</span>What is left<span class="dot"></span></a></li>
+    <li><a href="#qa"><span class="n">14</span>Questions for class<span class="dot"></span></a></li>
+  </ol>
+  <div class="tools">
+    <button class="small-btn" id="theme-btn" type="button">Switch light / dark</button>
+    <button class="small-btn" id="reset-btn" type="button">Clear "read" marks</button>
+  </div>
+  <div class="legend">
+    <div><i style="background:var(--plain)"></i>In plain words</div>
+    <div><i style="background:var(--accent)"></i>Key idea</div>
+    <div><i style="background:var(--c)"></i>C refresher</div>
+    <div><i style="background:var(--bug)"></i>A bug we hit</div>
+    <div><i style="background:var(--todo)"></i>Not done yet</div>
+  </div>
+</nav>
+
+<main>
+<div class="content">
+
+<h1>How <code style="font-size:0.9em">fplc</code> works</h1>
+<p class="lead">A guided tour of the Anka compiler: what each file does, how the pieces pass work to each other, and the lecture ideas behind them. Every output shown here was produced by the real compiler, and every code excerpt is copied from the real files.</p>
+
+<!-- ====================================================================== -->
+<section id="start">
+<h2><span class="n">0</span>Start here<button class="small-btn mark" type="button" data-sec="start">Mark as read</button></h2>
+<p class="section-sub">How this page is built, and the one picture to keep in your head.</p>
+
+<h3>How to read this page</h3>
+<ol class="steps-num">
+  <li><b>Sections 1 to 3 give you the whole picture.</b> Section 1 is a small dictionary of the terms used everywhere; skim it now and come back when a word is unclear (every <a class="term" href="#g-token">dotted underlined word</a> jumps to its definition). Section 2 shows the four stages of the compiler. Section 3 follows one tiny program through all of them.</li>
+  <li><b>Sections 4 to 12 visit the files one by one.</b> Each starts with a strip saying what goes <em>in</em> and what comes <em>out</em>, then a box "in plain words", then the real code of the two or three functions that matter, with examples.</li>
+  <li><b>Section 14 is for practice.</b> Questions the professor might ask, with the answers hidden until you click.</li>
+</ol>
+<p>The page remembers where you stopped. Each section has a <b>Mark as read</b> button, and a green dot appears next to it in the contents list. You can close the page and continue later.</p>
+
+<h3>The one picture: translating a sentence</h3>
+<p>A compiler does what you do when you translate a sentence from English into Turkish, in four careful steps:</p>
+<div class="table-wrap"><table>
+  <tr><th style="width:26%">You, translating</th><th style="width:37%">Example</th><th>The compiler stage</th></tr>
+  <tr><td>1. Read the letters and find the <b>words</b></td><td><code>t h e _ c a t</code> becomes "the", "cat"</td><td><b>Lexer</b>: characters become <a class="term" href="#g-token">tokens</a></td></tr>
+  <tr><td>2. Find the <b>sentence structure</b></td><td>"the cat" is the subject, "sleeps" is the verb</td><td><b>Parser</b>: tokens become a tree, the <a class="term" href="#g-ast">AST</a></td></tr>
+  <tr><td>3. Check that it <b>makes sense</b></td><td>"The stone eats soup" is grammatical but nonsense</td><td><b>Type checker</b>: <code>x + true</code> is grammatical but nonsense</td></tr>
+  <tr><td>4. <b>Write it</b> in the other language</td><td>"Kedi uyuyor"</td><td><b>Code generator</b>: writes <a class="term" href="#g-ir">LLVM IR</a></td></tr>
+</table></div>
+<div class="plain"><span class="t">In plain words</span><p>Each stage looks for one kind of mistake and only passes clean work to the next one. A spelling mistake is caught in step 1, a grammar mistake in step 2, a meaning mistake in step 3. By step 4 there is nothing left to go wrong.</p></div>
+</section>
+
+<!-- ====================================================================== -->
+<section id="words">
+<h2><span class="n">1</span>Words you will meet<button class="small-btn mark" type="button" data-sec="words">Mark as read</button></h2>
+<p class="section-sub">A small dictionary. Each entry gives the plain meaning first, then the precise one in grey. Skim it now; come back whenever a word is unclear.</p>
+
+<div class="gl-group">The whole compiler</div>
+<div class="gloss">
+  <dl class="g" id="g-compiler"><dt>Compiler</dt><dd>A program that translates a program written in one language (Anka) into another (machine code).<span class="tech">Ours is <code>fplc</code>. It produces LLVM IR, and clang finishes the translation to machine code.</span></dd></dl>
+  <dl class="g" id="g-stage"><dt>Stage (phase)</dt><dd>One step of the translation: lexer, parser, checker, code generator.<span class="tech">Each stage runs only if the earlier ones reported no errors.</span></dd></dl>
+  <dl class="g" id="g-diag"><dt>Diagnostic</dt><dd>An error message from the compiler, pointing at a place in the source.<span class="tech">Format fixed by the directive: <code>file:line:col: error: message</code>, on stderr.</span></dd></dl>
+  <dl class="g" id="g-stderr"><dt>stdout / stderr</dt><dd>Two separate output channels of every program: normal output and error output.<span class="tech">The tests compare a program's stdout with the expected output, and fplc's stderr with the expected diagnostics.</span></dd></dl>
+  <dl class="g" id="g-exit"><dt>Exit status</dt><dd>A number a program returns when it ends: 0 means "all good", anything else means "something failed".<span class="tech">fplc returns 1 on any error. The shell shows it with <code>echo $?</code>.</span></dd></dl>
+  <dl class="g" id="g-spec"><dt>Spec</dt><dd>The document that says exactly what the language is.<span class="tech"><code>docs/LANGUAGE.md</code>. When the code and the spec disagree, the spec wins.</span></dd></dl>
+</div>
+
+<div class="gl-group">Lexer</div>
+<div class="gloss">
+  <dl class="g" id="g-token"><dt>Token</dt><dd>One "word" of the program: a keyword, a name, a number, an operator.<span class="tech">A token has a kind (<code>IDENT</code>, <code>INT_LIT</code>, <code>PLUS</code>, ...), its text (the <b>lexeme</b>, e.g. <code>double</code>) and a position.</span></dd></dl>
+  <dl class="g" id="g-regex"><dt>Regular expression</dt><dd>A pattern that describes a set of strings, like "a letter followed by letters or digits".<span class="tech"><code>[a-zA-Z_][a-zA-Z0-9_]*</code>. Flex turns all patterns into one automaton (regex, NFA, DFA, as in the lectures).</span></dd></dl>
+  <dl class="g" id="g-munch"><dt>Maximal munch</dt><dd>"Take the longest match." The lexer always eats as many characters as one token can have.<span class="tech">That's why <code>==</code> is one <code>EQ</code> token and not two <code>EQUALS</code>.</span></dd></dl>
+  <dl class="g" id="g-priority"><dt>Rule priority</dt><dd>When two patterns match the same length, the one written first wins.<span class="tech">Keywords come before the identifier rule, so <code>then</code> is <code>THEN</code>, not a name.</span></dd></dl>
+  <dl class="g" id="g-flex"><dt>Flex</dt><dd>A tool that reads our <code>lexer.l</code> (patterns plus C actions) and writes the lexer in C for us.<span class="tech">Output: <code>build/lex.yy.c</code>, which contains the function <code>yylex()</code>.</span></dd></dl>
+  <dl class="g" id="g-yylex"><dt><code>yylex()</code>, <code>yytext</code></dt><dd><code>yylex()</code> reads and returns the next token. <code>yytext</code> is the text it just matched.<span class="tech"><code>yytext</code> is overwritten by the next match, so anything we keep must be copied (<code>strdup</code>).</span></dd></dl>
+  <dl class="g" id="g-yylval"><dt><code>yylval</code>, <code>yylloc</code></dt><dd>Two global variables the lexer fills for the parser: the token's <b>value</b> (which name, which number) and its <b>location</b> (line, column).<span class="tech">Bison reads them after each call to <code>yylex()</code>.</span></dd></dl>
+  <dl class="g" id="g-startcond"><dt>Start condition</dt><dd>A separate "mode" of the lexer with its own rules, here used inside comments.<span class="tech"><code>%x COMMENT</code>; <code>BEGIN(COMMENT)</code> enters it, <code>BEGIN(INITIAL)</code> leaves it.</span></dd></dl>
+</div>
+
+<div class="gl-group">Parser</div>
+<div class="gloss">
+  <dl class="g" id="g-grammar"><dt>Grammar</dt><dd>The rules that say which orders of tokens form a valid program, like the grammar of a human language.<span class="tech">A context-free grammar: rules like <code>add_expr : add_expr PLUS mul_expr</code>.</span></dd></dl>
+  <dl class="g" id="g-rule"><dt>Rule, terminal, nonterminal</dt><dd>A rule says "this thing can be made of these parts". <b>Terminals</b> are tokens (they can't be split). <b>Nonterminals</b> are the named structures built from them.<span class="tech">In <code>parser.y</code>, terminals are UPPERCASE (<code>PLUS</code>), nonterminals lowercase (<code>add_expr</code>).</span></dd></dl>
+  <dl class="g" id="g-prec"><dt>Precedence</dt><dd>Which operator "grabs" its operands first. <code>*</code> before <code>+</code> means <code>1 + 2 * 3</code> is <code>1 + (2 * 3)</code>.<span class="tech">We express it with one grammar layer per level.</span></dd></dl>
+  <dl class="g" id="g-assoc"><dt>Associativity</dt><dd>How a chain of the same operator groups: left-associative <code>-</code> means <code>10 - 3 - 2</code> is <code>(10 - 3) - 2</code>.<span class="tech">Left-recursive rules give left associativity, right-recursive rules give right.</span></dd></dl>
+  <dl class="g" id="g-bison"><dt>Bison</dt><dd>A tool that reads our grammar (<code>parser.y</code>) and writes a parser in C for us.<span class="tech">Output: <code>build/parser.tab.c</code> (with <code>yyparse()</code>) and <code>build/parser.tab.h</code> (token codes).</span></dd></dl>
+  <dl class="g" id="g-lalr"><dt>LALR(1), shift, reduce</dt><dd>How Bison's parser works: it pushes tokens on a stack (<b>shift</b>), and when the top of the stack matches a rule, it replaces those pieces with the rule's name (<b>reduce</b>). It peeks at <b>1</b> next token to decide.<span class="tech">See the step-by-step table in section 7.</span></dd></dl>
+  <dl class="g" id="g-conflict"><dt>Conflict</dt><dd>A spot where the grammar is ambiguous: Bison can't tell whether to shift or reduce.<span class="tech">We have zero; <code>%expect 0</code> makes any new conflict stop the build.</span></dd></dl>
+  <dl class="g" id="g-semval"><dt>Semantic value (<code>$$</code>, <code>$1</code>)</dt><dd>The piece of data each grammar symbol carries, for us usually a tree node.<span class="tech"><code>$1</code> is the value of a rule's first part, <code>$$</code> the value the rule produces, <code>@1</code> its location.</span></dd></dl>
+  <dl class="g" id="g-ast"><dt>AST (abstract syntax tree)</dt><dd>The program as a tree: each operation is a node and its parts are its children. Brackets, commas and keywords are gone; only the structure is left.<span class="tech">Defined in <code>src/ast.h</code>; printed by <code>--emit-ast</code>.</span></dd></dl>
+  <dl class="g" id="g-recovery"><dt>Error recovery (panic mode)</dt><dd>After a syntax error, skip ahead to a safe token and keep parsing, so one run can report several errors.<span class="tech">Not done yet (planned for 2026-12-09).</span></dd></dl>
+</div>
+
+<div class="gl-group">Type checker</div>
+<div class="gloss">
+  <dl class="g" id="g-type"><dt>Type</dt><dd>What kind of value something is: <code>int</code>, <code>bool</code>, or a function like <code>int -&gt; int</code>.<span class="tech">Checked before the program runs (static typing), so <code>1 + true</code> never runs.</span></dd></dl>
+  <dl class="g" id="g-typerule"><dt>Type rule, Γ ⊢ e : T</dt><dd>A rule like "if both sides of <code>+</code> are int, the result is int". The notation reads: "with the names in Γ, expression e has type T".<span class="tech">All rules are in spec §5.1, one per kind of expression.</span></dd></dl>
+  <dl class="g" id="g-scope"><dt>Scope</dt><dd>The part of the program where a name can be used. A <code>let x</code> is only visible in its body.<span class="tech">Implemented with a stack: push when a scope begins, pop when it ends.</span></dd></dl>
+  <dl class="g" id="g-shadow"><dt>Shadowing</dt><dd>A new name hides an older one with the same name, until its scope ends.<span class="tech"><code>let x = 1 in let x = 2 in x</code> gives 2.</span></dd></dl>
+  <dl class="g" id="g-symtab"><dt>Symbol table</dt><dd>The compiler's list of known names and their types.<span class="tech">Ours has two parts: globals (functions, built-ins) and the local scope stack.</span></dd></dl>
+  <dl class="g" id="g-capture"><dt>Capture</dt><dd>When an anonymous function uses a variable of the function around it. Anka forbids this.<span class="tech">A lambda that captures nothing can become an ordinary top-level function in codegen.</span></dd></dl>
+  <dl class="g" id="g-cascade"><dt>Cascade, <code>error</code> type</dt><dd>A cascade is one mistake causing many messages. The fake type <code>error</code> stops it: it's accepted everywhere, silently.<span class="tech">Spec §8.3.</span></dd></dl>
+  <dl class="g" id="g-builtin"><dt>Built-in</dt><dd>A function that exists without being written in the program: <code>print_int</code>, <code>print_bool</code>.<span class="tech">Their code is in <code>runtime.c</code>.</span></dd></dl>
+</div>
+
+<div class="gl-group">Code generator and linking</div>
+<div class="gloss">
+  <dl class="g" id="g-ir"><dt>LLVM IR</dt><dd>A readable assembly language for an imaginary machine. clang can turn it into real machine code for any computer.<span class="tech">We write it as text into a <code>.ll</code> file.</span></dd></dl>
+  <dl class="g" id="g-ssa"><dt>SSA (static single assignment)</dt><dd>Every value gets its own new name and is never changed. Like writing each intermediate result on a fresh, labelled card that you never erase.<span class="tech"><code>%t.1</code> is assigned once; the next result goes to <code>%t.2</code>.</span></dd></dl>
+  <dl class="g" id="g-temp"><dt>Temporary (register)</dt><dd>A named slot holding one intermediate result, like <code>%t.2</code>.<span class="tech">LLVM has unlimited registers, so we just count up.</span></dd></dl>
+  <dl class="g" id="g-block"><dt>Basic block, label, <code>br</code>, <code>phi</code></dt><dd>A block is a run of instructions with one entry, named by a label. <code>br</code> jumps to a block; <code>phi</code> picks a value depending on which block we came from.<span class="tech">Needed for <code>if</code>; not done yet (Phase 3).</span></dd></dl>
+  <dl class="g" id="g-ptr"><dt>Function pointer (<code>ptr</code>)</dt><dd>The address of a function in memory. Passing a function as a value means passing its address.<span class="tech">In LLVM 15+ every pointer has the type <code>ptr</code>.</span></dd></dl>
+  <dl class="g" id="g-linker"><dt>Linker</dt><dd>The last step of building: it joins compiled pieces and connects each call to the function's code, by name.<span class="tech">It connects our IR's call to <code>@print_int</code> with the C function in <code>runtime.c</code>.</span></dd></dl>
+  <dl class="g" id="g-runtime"><dt>Runtime</dt><dd>Helper code that every compiled program needs while it runs.<span class="tech"><code>runtime.c</code>: printing for now, the division-by-zero handler later.</span></dd></dl>
+  <dl class="g" id="g-triple"><dt>Target triple</dt><dd>A label in an IR file saying which machine it's for (e.g. arm64, macOS).<span class="tech">We leave it out so the same <code>.ll</code> works everywhere.</span></dd></dl>
+</div>
+
+<div class="gl-group">C language</div>
+<div class="gloss">
+  <dl class="g" id="g-struct"><dt><code>struct</code>, <code>enum</code></dt><dd>A <code>struct</code> groups several fields into one value. An <code>enum</code> gives names to numbers (<code>N_INT</code>, <code>N_BOOL</code>, ...).<span class="tech">Every AST node is a <code>struct Node</code>.</span></dd></dl>
+  <dl class="g" id="g-union"><dt><code>union</code></dt><dd>Like a struct, but it holds only <b>one</b> of its fields at a time, all stored in the same memory. A "kind" field tells you which one is in use.<span class="tech">Saves memory: a node is only as big as its largest variant.</span></dd></dl>
+  <dl class="g" id="g-pointer"><dt>Pointer (<code>Node *</code>)</dt><dd>The address of something in memory. A tree is nodes holding pointers to their children.<span class="tech"><code>n-&gt;left</code> means "follow the pointer n, take its field left".</span></dd></dl>
+  <dl class="g" id="g-malloc"><dt><code>malloc</code>, <code>realloc</code>, <code>free</code></dt><dd>Ask for memory, grow memory, give it back. What you take, you must free.<span class="tech">We use <code>xmalloc</code>/<code>xrealloc</code>, which stop with "out of memory" instead of returning NULL.</span></dd></dl>
+  <dl class="g" id="g-static"><dt><code>static</code></dt><dd>On a function or a top-level variable: "private to this file". Other files can't see it.<span class="tech">Most helpers are <code>static</code>; only the functions in a <code>.h</code> file are shared.</span></dd></dl>
+  <dl class="g" id="g-header"><dt>Header file (<code>.h</code>)</dt><dd>The "menu" of a <code>.c</code> file: what it offers to other files (types and function names), without the code.<span class="tech">Other files <code>#include</code> it to use those functions.</span></dd></dl>
+</div>
+</section>
+
+<!-- ====================================================================== -->
+<section id="big">
+<h2><span class="n">2</span>The big picture<button class="small-btn mark" type="button" data-sec="big">Mark as read</button></h2>
+<p class="section-sub">The four stages, what flows between them, and the one rule that holds them together.</p>
+
+<div class="flow">
+  <div class="fstage"><div class="num">0</div><div>
+    <div class="head"><span class="name">Source file</span><span class="pill">prog.fpl</span></div>
+    <p class="desc">Plain text that you wrote. To the computer it's just a list of characters: <code>f</code>, <code>n</code>, space, <code>d</code>, ...</p>
+  </div></div>
+  <div class="fdata"><span class="arr"></span><span class="what">characters</span></div>
+
+  <div class="fstage"><div class="num">1</div><div>
+    <div class="head"><span class="name">Lexer</span><span class="pill">src/lexer.l</span><span class="pill">--tokens</span></div>
+    <p class="desc">Groups characters into <a class="term" href="#g-token">tokens</a>, throws away spaces and comments, and records where each token starts. Rejects characters that can't be in Anka (<code>@</code>, <code>%</code>), bad numbers (<code>007</code>), and unclosed comments.</p>
+    <p class="ana">Like reading letters and noticing where each word starts and ends.</p>
+  </div></div>
+  <div class="fdata"><span class="arr"></span><span class="what"><b>tokens</b>: <code>FN</code> <code>IDENT(double)</code> <code>LPAREN</code> ...</span></div>
+
+  <div class="fstage"><div class="num">2</div><div>
+    <div class="head"><span class="name">Parser</span><span class="pill">src/parser.y</span><span class="pill">--emit-ast</span></div>
+    <p class="desc">Checks the order of the tokens against the <a class="term" href="#g-grammar">grammar</a> and builds the <a class="term" href="#g-ast">AST</a>, a tree of the program's structure. Rejects things like <code>if true else 1</code> (no <code>then</code>) or a missing <code>)</code>.</p>
+    <p class="ana">Like finding the subject, verb and object of a sentence.</p>
+  </div></div>
+  <div class="fdata"><span class="arr"></span><span class="what"><b>AST</b>: a tree of <code>Node</code> structs</span></div>
+
+  <div class="fstage"><div class="num">3</div><div>
+    <div class="head"><span class="name">Type checker</span><span class="pill">src/check.c</span><span class="pill">--check</span></div>
+    <p class="desc">Walks the tree and checks the meaning: every name exists, every operation gets the right <a class="term" href="#g-type">types</a>, every call has the right number of arguments. Writes a type onto every node. Rejects <code>x + true</code>, unknown names, <code>f(1, 2)</code> for a 1-parameter <code>f</code>.</p>
+    <p class="ana">Like noticing that "the stone eats soup" is grammatical but makes no sense.</p>
+  </div></div>
+  <div class="fdata"><span class="arr"></span><span class="what"><b>typed AST</b>: the same tree, every node now knows its type</span></div>
+
+  <div class="fstage"><div class="num">4</div><div>
+    <div class="head"><span class="name">Code generator</span><span class="pill">src/codegen.c</span><span class="pill">--emit-ll</span></div>
+    <p class="desc">Walks the checked tree and writes <a class="term" href="#g-ir">LLVM IR</a> text: one LLVM function per Anka function, one instruction per operation. Rejects nothing (once finished), because the earlier stages already did.</p>
+    <p class="ana">Like writing the sentence down in the other language.</p>
+  </div></div>
+  <div class="fdata"><span class="arr"></span><span class="what"><b>prog.ll</b>: LLVM IR text</span></div>
+
+  <div class="fstage"><div class="num">5</div><div>
+    <div class="head"><span class="name">clang + runtime</span><span class="pill">runtime.c</span></div>
+    <p class="desc">Not our code: clang turns the IR into machine code and the <a class="term" href="#g-linker">linker</a> joins it with <code>runtime.c</code>, where <code>print_int</code> lives. The result is a normal program you can run.</p>
+  </div></div>
+</div>
+
+<div class="key"><span class="t">Key idea</span><p>Each stage runs <b>only if every stage before it reported no errors</b>. So the checker can trust that the tree is well-formed, and the code generator can trust that every type is right. That is why the code generator contains almost no error checks.</p></div>
+
+<h3>Where each stage comes from in the course</h3>
+<div class="table-wrap"><table>
+  <tr><th>Stage</th><th>Lecture topic</th><th>Example of what it rejects</th></tr>
+  <tr><td>Lexer</td><td>Regular expressions, NFA to DFA, maximal munch, rule priority</td><td><code>@</code>, <code>007</code>, <code>3000000000</code>, an unclosed <code>/*</code></td></tr>
+  <tr><td>Parser</td><td>Context-free grammars, precedence, LALR(1) parsing with Bison</td><td><code>if true else 1</code>, <code>1 &lt; 2 &lt; 3</code></td></tr>
+  <tr><td>Type checker</td><td>Symbol tables, scopes, type rules</td><td><code>x + true</code>, unknown <code>y</code>, <code>f(1, 2)</code></td></tr>
+  <tr><td>Code generator</td><td>Intermediate code, SSA, LLVM IR</td><td>nothing</td></tr>
+</table></div>
+</section>
+
+<!-- ====================================================================== -->
+<section id="trace">
+<h2><span class="n">3</span>One program, start to end<button class="small-btn mark" type="button" data-sec="trace">Mark as read</button></h2>
+<p class="section-sub">The fastest way to understand the whole compiler: follow one small program through every stage.</p>
+
+<div class="code"><div class="head"><b>demo.fpl</b><span>prints 42</span></div>
+<pre><code>fn double(x: int) -&gt; int = x * 2
+fn main() -&gt; int =
+  let y = double(20) in
+  print_int(y + 2)</code></pre></div>
+<p>In words: <code>double</code> multiplies its argument by 2. <code>main</code> calls <code>double(20)</code>, names the result <code>y</code>, and prints <code>y + 2</code>, which is 42.</p>
+
+<h3>Stage 1: the lexer cuts the text into tokens</h3>
+<p>Run <code>./build/fplc demo.fpl --tokens</code>. Each line is one token: its position (<b>line:column</b>), its kind, and its text. Here is line 1 and the end:</p>
+<div class="code"><div class="head"><b>fplc demo.fpl --tokens</b><span>13 of 35 lines shown</span></div>
+<pre><code>1:1 FN        'fn'
+1:4 IDENT     'double'
+1:10 LPAREN    '('
+1:11 IDENT     'x'
+1:12 COLON     ':'
+1:14 TYPE_INT  'int'
+1:17 RPAREN    ')'
+1:19 ARROW     '-&gt;'       <span class="c">&lt;- one token, not '-' and '&gt;'  (maximal munch)</span>
+1:22 TYPE_INT  'int'
+1:26 EQUALS    '='
+1:28 IDENT     'x'
+1:30 STAR      '*'
+1:32 INT_LIT   '2'
+...
+5:1 END                   <span class="c">&lt;- end of the file</span></code></pre></div>
+<div class="plain"><span class="t">In plain words</span><p>The spaces and line breaks are gone, and so is any comment. What's left is a flat list of words, each with an address in the file. Nothing here knows yet that <code>x * 2</code> is a multiplication; it's just three words in a row.</p></div>
+
+<h3>Stage 2: the parser builds the tree</h3>
+<p>Run <code>--emit-ast</code>. This is the tree for <code>main</code>, drawn as a picture and as fplc prints it:</p>
+<figure>
+<svg viewBox="0 0 780 330" role="img" aria-label="AST of main: Let y with children Call double 20 and Call print_int with Binary plus of y and 2">
+  <g>
+    <path class="ed" d="M390 42 V70"/>
+    <path class="ed" d="M390 102 L200 140"/><path class="ed" d="M390 102 L560 140"/>
+    <path class="ed" d="M200 172 L110 210"/><path class="ed" d="M200 172 L290 210"/>
+    <path class="ed" d="M560 172 L470 210"/><path class="ed" d="M560 172 L650 210"/>
+    <path class="ed" d="M650 242 L590 280"/><path class="ed" d="M650 242 L710 280"/>
+  </g>
+  <text class="el" x="282" y="116">value</text><text class="el" x="494" y="116">body</text>
+  <text class="el" x="140" y="186">callee</text><text class="el" x="262" y="186">argument</text>
+  <text class="el" x="500" y="186">callee</text><text class="el" x="626" y="186">argument</text>
+  <text class="el" x="605" y="256">left</text><text class="el" x="697" y="256">right</text>
+  <g class="nd"><rect x="300" y="10" width="180" height="32" rx="7"/><text x="390" y="26">Fn main() -&gt; int</text></g>
+  <g class="nd hl"><rect x="330" y="70" width="120" height="32" rx="7"/><text x="390" y="86">Let y</text></g>
+  <g class="nd"><rect x="140" y="140" width="120" height="32" rx="7"/><text x="200" y="156">Call</text></g>
+  <g class="nd"><rect x="500" y="140" width="120" height="32" rx="7"/><text x="560" y="156">Call</text></g>
+  <g class="nd"><rect x="50" y="210" width="120" height="32" rx="7"/><text x="110" y="226">Var double</text></g>
+  <g class="nd"><rect x="230" y="210" width="120" height="32" rx="7"/><text x="290" y="226">Int 20</text></g>
+  <g class="nd"><rect x="400" y="210" width="140" height="32" rx="7"/><text x="470" y="226">Var print_int</text></g>
+  <g class="nd"><rect x="590" y="210" width="120" height="32" rx="7"/><text x="650" y="226">Binary +</text></g>
+  <g class="nd"><rect x="540" y="280" width="100" height="32" rx="7"/><text x="590" y="296">Var y</text></g>
+  <g class="nd"><rect x="660" y="280" width="100" height="32" rx="7"/><text x="710" y="296">Int 2</text></g>
+</svg>
+<figcaption>The tree of <code>main</code>. <code>let y = (value) in (body)</code> became one <code>Let</code> node with two children.</figcaption>
+</figure>
+<div class="code"><div class="head"><b>fplc demo.fpl --emit-ast</b><span>the same tree as text: children are indented under their parent</span></div>
+<pre><code>Program
+  Fn double(x: int) -&gt; int
+    Binary *
+      Var x
+      Int 2
+  Fn main() -&gt; int
+    Let y
+      Call
+        Var double
+        Int 20
+      Call
+        Var print_int
+        Binary +
+          Var y
+          Int 2</code></pre></div>
+<div class="plain"><span class="t">In plain words</span><p>Now the structure is explicit: a <code>Call</code> has the function first and then its arguments; a <code>Binary +</code> has its left and right side. The brackets, commas, <code>=</code> and <code>in</code> are gone: they were only there to help the parser <em>find</em> this structure, and they're not needed any more.</p></div>
+
+<h3>Stage 3: the checker gives every node a type</h3>
+<p>With <code>--check</code> nothing is printed if all is well. Inside, the checker first notes every function's type, then walks each body:</p>
+<div class="table-wrap"><table>
+  <tr><th style="width:4%">#</th><th style="width:26%">Looks at</th><th>Reasoning</th><th style="width:16%">Type</th></tr>
+  <tr><td>1</td><td><code>double</code></td><td>a name: found among the functions</td><td><code>int -&gt; int</code></td></tr>
+  <tr><td>2</td><td><code>20</code></td><td>a number is always an int</td><td><code>int</code></td></tr>
+  <tr><td>3</td><td><code>double(20)</code></td><td>a call: <code>double</code> wants 1 int, gets 1 int, so the result is its return type</td><td><code>int</code></td></tr>
+  <tr><td>4</td><td><code>let y = ...</code></td><td>from now on, inside the body, <code>y</code> means an <code>int</code></td><td></td></tr>
+  <tr><td>5</td><td><code>y</code></td><td>a name: found in the local scope</td><td><code>int</code></td></tr>
+  <tr><td>6</td><td><code>y + 2</code></td><td>both sides are int, so the sum is int</td><td><code>int</code></td></tr>
+  <tr><td>7</td><td><code>print_int(y + 2)</code></td><td><code>print_int</code> is <code>int -&gt; int</code>; its argument is int</td><td><code>int</code></td></tr>
+  <tr><td>8</td><td>body of <code>main</code></td><td>the body is <code>int</code> and <code>main</code> declares <code>-&gt; int</code>: they match</td><td>OK</td></tr>
+</table></div>
+
+<h3>Stage 4: the code generator writes LLVM IR</h3>
+<div class="code"><div class="head"><b>fplc demo.fpl --emit-ll</b><span>comments added on the right</span></div>
+<pre><code><span class="c">; generated by fplc from demo.fpl</span>
+
+declare i32 @print_int(i32)                <span class="c">; "this function exists elsewhere" (runtime.c)</span>
+declare i32 @print_bool(i1 zeroext)
+
+define i32 @anka.double(i32 %x) {          <span class="c">; fn double(x: int) -&gt; int</span>
+L.entry:
+  %t.1 = mul i32 %x, 2                     <span class="c">; x * 2</span>
+  ret i32 %t.1                             <span class="c">; return it</span>
+}
+
+define i32 @anka.main() {
+L.entry:
+  %t.1 = call i32 @anka.double(i32 20)     <span class="c">; double(20). This value IS y.</span>
+  %t.2 = add i32 %t.1, 2                   <span class="c">; y + 2</span>
+  %t.3 = call i32 @print_int(i32 %t.2)     <span class="c">; print_int(y + 2)</span>
+  ret i32 %t.3
+}
+
+define i32 @main() {                       <span class="c">; the operating system starts here</span>
+L.entry:
+  %t.1 = call i32 @anka.main()             <span class="c">; run Anka's main</span>
+  ret i32 0                                <span class="c">; exit status 0 (spec §5.5)</span>
+}</code></pre></div>
+<div class="key"><span class="t">Key idea</span><p>Look for the <code>let</code>: there is <b>no instruction for it</b>. The value of <code>double(20)</code> already sits in <code>%t.1</code>, so the compiler simply remembers "<code>y</code> means <code>%t.1</code>" and writes <code>%t.1</code> wherever the source says <code>y</code>.</p></div>
+
+<h3>Stage 5: build and run</h3>
+<div class="code"><div class="head"><b>terminal</b></div>
+<pre><code>$ clang -Wno-override-module demo.ll runtime.c -o demo
+$ ./demo
+42</code></pre></div>
+
+<h3>And when something is wrong</h3>
+<p>The stage that finds a mistake prints it in the fixed format and fplc exits with status 1:</p>
+<div class="code"><div class="head"><b>errors from two different stages</b></div>
+<pre><code><span class="c"># se.fpl:  fn main() -&gt; int = print_int(if true else 1)</span>
+se.fpl:1:38: error: unexpected 'else', expected 'then'        <span class="c">&lt;- from the parser</span>
+
+<span class="c"># bad.fpl (shown in section 9)</span>
+bad.fpl:2:11: error: branches of 'if' have different types: 'then' is int, 'else' is bool
+bad.fpl:3:17: error: unbound variable 'y'                      <span class="c">&lt;- from the checker</span></code></pre></div>
+</section>
+
+<!-- ====================================================================== -->
+<section id="files">
+<h2><span class="n">4</span>The files and the build<button class="small-btn mark" type="button" data-sec="files">Mark as read</button></h2>
+<p class="section-sub">Which file does what, and how <code>make</code> turns them into one program.</p>
+
+<div class="table-wrap"><table>
+  <tr><th style="width:30%">File</th><th style="width:9%">Lines</th><th>Job</th></tr>
+  <tr><td><code>src/lexer.l</code></td><td>159</td><td>Stage 1. Patterns for every token, column counting, lexical errors. <span class="tag done">done</span></td></tr>
+  <tr><td><code>src/parser.y</code></td><td>307</td><td>Stage 2. The grammar; builds the AST; syntax-error messages. <span class="tag part">no recovery yet</span></td></tr>
+  <tr><td><code>src/ast.h</code> + <code>ast.c</code></td><td>120 + 436</td><td>The tree's data types (<code>Node</code>, <code>Type</code>, <code>FnDef</code>), building, printing (<code>--emit-ast</code>), freeing. <span class="tag done">done</span></td></tr>
+  <tr><td><code>src/check.h</code> + <code>check.c</code></td><td>14 + 421</td><td>Stage 3. Scopes, every type rule, the error messages. <span class="tag done">written</span></td></tr>
+  <tr><td><code>src/codegen.h</code> + <code>codegen.c</code></td><td>13 + 275</td><td>Stage 4. Writes LLVM IR. <span class="tag part">no if, &amp;&amp;, ||, /, fun yet</span></td></tr>
+  <tr><td><code>src/diag.h</code> + <code>diag.c</code></td><td>15 + 19</td><td><code>error_at()</code>: the one function every stage uses to print an error.</td></tr>
+  <tr><td><code>src/main.c</code></td><td>162</td><td>Reads the command line and runs the stages in order.</td></tr>
+  <tr><td><code>runtime.c</code></td><td>23</td><td><code>print_int</code> and <code>print_bool</code> in C; linked into every compiled program.</td></tr>
+  <tr><td><code>run_tests.sh</code></td><td>81</td><td>Builds everything and runs every test; prints PASS/FAIL.</td></tr>
+  <tr><td><code>Makefile</code></td><td>76</td><td>The build recipe for <code>build/fplc</code>.</td></tr>
+  <tr><td><code>build/parser.tab.c</code>, <code>parser.tab.h</code>, <code>lex.yy.c</code></td><td></td><td>Written by Bison and Flex during the build. Never edited or committed. <span class="tag gen">generated</span></td></tr>
+</table></div>
+
+<div class="cref"><span class="t">C refresher: why <code>.h</code> and <code>.c</code></span><p>A <code>.c</code> file holds code. Its <code>.h</code> file is its "menu": it lists the types and functions that other files may use, without the code. <code>check.c</code> writes <code>#include "ast.h"</code> to learn what a <code>Node</code> is. Helpers marked <code>static</code> are not on the menu: they're private to their own file.</p></div>
+
+<h3>How <code>make</code> builds the compiler</h3>
+<div class="code"><div class="head"><b>the build, step by step</b></div>
+<pre><code><span class="k">step 1</span>  src/parser.y --bison--&gt; build/parser.tab.c   the parser, in C (contains yyparse)
+                         build/parser.tab.h   the token numbers: FN = 258, FUN = 259, ...
+<span class="k">step 2</span>  src/lexer.l  --flex---&gt; build/lex.yy.c       the lexer, in C (contains yylex)
+                                              it #includes parser.tab.h
+<span class="k">step 3</span>  each .c file --cc------&gt; a .o file            compiled, but not yet joined
+<span class="k">step 4</span>  all .o files --link----&gt; build/fplc           the finished compiler</code></pre></div>
+
+<div class="key"><span class="t">Key idea: one list of token numbers</span><p>The lexer <em>returns</em> a number for each token, and the parser <em>expects</em> those numbers. Both must agree, or the parser would read <code>FN</code> as something else. In Project 1 we wrote the numbers by hand in <code>tokens.h</code>. Now Bison writes them into <code>parser.tab.h</code> from the <code>%token</code> lines of the grammar, and the lexer includes that file. One source, so they can never disagree. That's why <code>tokens.h</code> was deleted.</p></div>
+<p class="small muted">Two Makefile details. On macOS, Homebrew keeps its Bison and LLVM off the PATH (macOS ships an old bison 2.3), so the Makefile looks in <code>/opt/homebrew/opt/</code> first and falls back to the plain names on Linux. And Flex's generated C triggers one harmless warning (<code>-Wsign-compare</code>), which is switched off for that one file only.</p>
+</section>
+
+<!-- ====================================================================== -->
+<section id="main">
+<h2><span class="n">5</span><code>main.c</code> and <code>diag.c</code>: the conductor<button class="small-btn mark" type="button" data-sec="main">Mark as read</button></h2>
+<p class="section-sub">The file that starts everything and decides when to stop.</p>
+
+<div class="io"><div><span class="lbl">In</span>the command line, e.g. <code>fplc prog.fpl --check</code></div><div class="mid">main.c</div><div><span class="lbl">Out</span>the chosen output, and exit status 0 or 1</div></div>
+
+<div class="plain"><span class="t">In plain words</span><p><code>main.c</code> doesn't translate anything itself. Like a conductor, it tells each stage when to play, and it stops the whole piece as soon as one stage reports a mistake.</p></div>
+
+<h3>The four modes</h3>
+<div class="table-wrap"><table>
+  <tr><th style="width:38%">Command</th><th>Stages that run</th><th>Prints</th></tr>
+  <tr><td><code>fplc prog.fpl --tokens</code></td><td>lexer</td><td>the tokens</td></tr>
+  <tr><td><code>fplc prog.fpl --emit-ast</code></td><td>lexer, parser</td><td>the tree</td></tr>
+  <tr><td><code>fplc prog.fpl --check</code></td><td>lexer, parser, checker</td><td>nothing if OK</td></tr>
+  <tr><td><code>fplc prog.fpl --emit-ll -o prog.ll</code></td><td>all four</td><td>the IR, into <code>prog.ll</code> (or the screen without <code>-o</code>)</td></tr>
+</table></div>
+
+<h3>The heart of <code>main()</code></h3>
+<div class="code"><div class="head"><b>src/main.c</b><span>simplified: argument parsing and cleanup left out</span></div>
+<pre><code>if (yyparse() != 0 || diag_errors &gt; 0) {       <span class="c">// stage 1 + 2 (the parser calls the lexer)</span>
+    failed = 1;                                 <span class="c">// errors: stop, the tree can't be trusted</span>
+} else if (mode is --emit-ast) {
+    ast_print(&amp;parsed_program);
+} else {
+    check_program(&amp;parsed_program);             <span class="c">// stage 3</span>
+    if (diag_errors &gt; 0) {
+        failed = 1;                             <span class="c">// type errors: stop before codegen</span>
+    } else if (mode is --emit-ll) {
+        codegen_program(&amp;parsed_program, out, file);   <span class="c">// stage 4</span>
+        if (diag_errors &gt; 0) remove(out_path);  <span class="c">// never leave a half-written .ll behind</span>
+    }
+}
+return failed ? 1 : 0;                          <span class="c">// the exit status</span></code></pre></div>
+<div class="key"><span class="t">Key idea: the parser drives the lexer</span><p><code>main.c</code> calls only <code>yyparse()</code>. Every time the parser needs the next word, <b>it</b> calls <code>yylex()</code>. So stages 1 and 2 run together, token by token, not one after the other. (Only <code>--tokens</code> calls <code>yylex()</code> directly, in a loop.)</p></div>
+
+<h3><code>diag.c</code>: one place for every error message</h3>
+<div class="code"><div class="head"><b>how any stage reports an error</b></div>
+<pre><code>error_at(3, 7, "unbound variable '%s'", name);
+
+<span class="c">// prints, on stderr:   prog.fpl:3:7: error: unbound variable 'y'</span>
+<span class="c">// and adds 1 to the global counter diag_errors</span></code></pre></div>
+<p>It works like <code>printf</code>: a format string with <code>%s</code>/<code>%d</code> holes and the values to fill them. The format required by the directive is written in exactly one place, so every stage prints errors the same way. And <code>diag_errors</code> is how <code>main.c</code> knows whether a stage failed.</p>
+<div class="cref"><span class="t">C refresher: the <code>...</code> in <code>error_at</code></span><p><code>void error_at(int line, int col, const char *fmt, ...)</code> takes any number of extra arguments, like <code>printf</code>. Inside, <code>va_list</code>, <code>va_start</code> and <code>vfprintf</code> simply pass them on to the real printing function. You don't need more than that.</p></div>
+</section>
+
+<!-- ====================================================================== -->
+<section id="lexer">
+<h2><span class="n">6</span>The lexer (<code>src/lexer.l</code>)<button class="small-btn mark" type="button" data-sec="lexer">Mark as read</button></h2>
+<p class="section-sub">Characters in, tokens out, each with its position.</p>
+
+<div class="io"><div><span class="lbl">In</span>characters: <code>let y = 20</code></div><div class="mid">lexer</div><div><span class="lbl">Out</span>tokens: <code>LET</code> <code>IDENT(y)</code> <code>EQUALS</code> <code>INT_LIT(20)</code></div></div>
+
+<div class="plain"><span class="t">In plain words</span><p>We don't write the lexer's C code ourselves. We write a list of <b>"if you see this pattern, do this"</b> rules, and the tool <a class="term" href="#g-flex">Flex</a> turns that list into a fast C function, <code>yylex()</code>. Each call to <code>yylex()</code> reads just enough characters for one token and returns it.</p></div>
+
+<h3>The shape of a Flex file</h3>
+<div class="code"><div class="head"><b>src/lexer.l, in outline</b></div>
+<pre><code>%option noyywrap nounput noinput yylineno     <span class="c">&lt;- settings (yylineno: count lines for us)</span>
+%{
+   C code copied as-is: set_location(), int_value(), ...
+%}
+DIGIT    [0-9]                                <span class="c">&lt;- named patterns, reused below</span>
+LETTER   [a-zA-Z_]
+%x COMMENT                                    <span class="c">&lt;- an extra mode, for inside comments</span>
+%%
+"fn"                     { return FN; }       <span class="c">&lt;- the rules: pattern, then C action</span>
+"then"                   { return THEN; }
+{LETTER}({LETTER}|{DIGIT})*  { yylval.sval = strdup(yytext); return IDENT; }
+"=="                     { return EQ; }
+"="                      { return EQUALS; }
+.                        { error: unexpected character }    <span class="c">&lt;- catch-all, LAST</span>
+%%</code></pre></div>
+
+<h3>Two rules decide every ambiguity</h3>
+<p>Often several patterns match at the same spot. Flex then applies <a class="term" href="#g-munch">maximal munch</a> first, then <a class="term" href="#g-priority">rule priority</a>:</p>
+<div class="table-wrap"><table>
+  <tr><th style="width:12%">Input</th><th style="width:36%">Patterns that match</th><th>Winner, and why</th></tr>
+  <tr><td><code>==</code></td><td><code>"=="</code> (2 chars), <code>"="</code> (1 char)</td><td><b>EQ</b>. The longest match wins.</td></tr>
+  <tr><td><code>-&gt;</code></td><td><code>"-&gt;"</code> (2), <code>"-"</code> (1)</td><td><b>ARROW</b>. Longest match.</td></tr>
+  <tr><td><code>iffy</code></td><td><code>"if"</code> (2), identifier (4)</td><td><b>IDENT</b>. Longest match, so a name may start with a keyword.</td></tr>
+  <tr><td><code>then</code></td><td><code>"then"</code> (4), identifier (4)</td><td><b>THEN</b>. Same length, so the rule written first wins, and keyword rules come before the identifier rule.</td></tr>
+</table></div>
+
+<h3>What a token carries</h3>
+<p>Returning just "this is an <code>IDENT</code>" is not enough. The parser also needs to know <em>which</em> name, and error messages need to know <em>where</em> it was. So before returning, the lexer fills two global variables that the parser reads (<a class="term" href="#g-yylval"><code>yylval</code> and <code>yylloc</code></a>):</p>
+<ul>
+  <li><code>yylval</code>, the token's <b>value</b>: for a name, a copy of its text; for a number, the number.</li>
+  <li><code>yylloc</code>, the token's <b>location</b>: the line and column where it starts.</li>
+</ul>
+<div class="cref"><span class="t">C refresher: why <code>strdup(yytext)</code></span><p><code>yytext</code> is a buffer that Flex reuses for every token: after the next token it holds different text. To keep the name <code>double</code>, we copy it into fresh memory with <code>strdup</code>. That copy then belongs to the AST, which frees it at the end.</p></div>
+
+<h3>How the column is counted</h3>
+<p>Flex counts lines for us, but not columns. We use a hook: Flex runs the macro <code>YY_USER_ACTION</code> <b>before every rule's action</b>, so we put our counting there.</p>
+<div class="code"><div class="head"><b>src/lexer.l</b><span>real code, comments shortened</span></div>
+<pre><code>static int column = 1;                  <span class="c">/* column of the next character to be read */</span>
+
+static void set_location(void)
+{
+    yylloc.first_line = yylineno;
+    yylloc.first_column = column;       <span class="c">/* this token starts where we are now */</span>
+    for (const char *p = yytext; *p != '\0'; p++) {
+        if (*p == '\n') {
+            column = 1;                 <span class="c">/* a new line starts at column 1 */</span>
+        } else {
+            column++;                   <span class="c">/* one byte = one column, a tab too */</span>
+        }
+    }
+    yylloc.last_line = yylineno;
+    yylloc.last_column = column - 1;
+}
+#define YY_USER_ACTION set_location();</code></pre></div>
+<p>Let's run it on the end of line 2 and the start of line 3 of <code>demo.fpl</code> (<code>... =</code>, then a newline, then two spaces and <code>let y</code>):</p>
+<div class="table-wrap"><table>
+  <tr><th>Text matched</th><th>Token's column (start)</th><th><code>column</code> afterwards</th></tr>
+  <tr><td><code>=</code></td><td>18</td><td>19</td></tr>
+  <tr><td>newline + 2 spaces (whitespace, skipped)</td><td>19</td><td>back to 1 at the newline, then 2, then 3</td></tr>
+  <tr><td><code>let</code></td><td><b>3</b></td><td>6</td></tr>
+  <tr><td>1 space</td><td>6</td><td>7</td></tr>
+  <tr><td><code>y</code></td><td><b>7</b></td><td>8</td></tr>
+</table></div>
+<p>The token dump above showed <code>3:3 LET</code> and <code>3:7 IDENT 'y'</code>, exactly as computed. Note that even skipped whitespace goes through the hook, which is what keeps the count right.</p>
+
+<div class="bug"><span class="t">A bug we hit: the end-of-file position</span><p>The first run printed <code>END</code> at <code>2:33</code> for a one-line file, a column that doesn't exist. The reason: Flex does <b>not</b> run <code>YY_USER_ACTION</code> for the special end-of-file rule (<code>&lt;&lt;EOF&gt;&gt;</code>), so the END token kept the position of the newline before it. Every "unexpected end of file" error would have pointed at a wrong place.</p><p><b>Fix:</b> a small <code>set_eof_location()</code> is called by hand in the end-of-file rules. <b>Test:</b> <code>tests/errors/syntax_eof.fpl</code> expects <code>3:1</code>. This is a good one for the report's "3 real bugs".</p></div>
+
+<h3>Comments: a separate mode</h3>
+<p>When the lexer sees <code>/*</code>, it switches into a second mode called <code>COMMENT</code> (a <a class="term" href="#g-startcond">start condition</a>), where only the comment rules apply: skip everything until <code>*/</code>, then switch back. If the file ends while still in <code>COMMENT</code>, the comment was never closed; we report it at the position of the opening <code>/*</code>, which we saved when entering. Comments don't nest: the first <code>*/</code> always ends the comment.</p>
+
+<h3>Lexical errors: report, skip, keep going</h3>
+<div class="table-wrap"><table>
+  <tr><th style="width:16%">Input</th><th>Message</th><th style="width:26%">What happens next</th></tr>
+  <tr><td><code>@</code></td><td><code>unexpected character '@'</code></td><td>skipped; lexing continues</td></tr>
+  <tr><td>byte <code>0xC4</code></td><td><code>unexpected byte '\xC4'</code></td><td>skipped</td></tr>
+  <tr><td><code>007</code></td><td><code>integer literal '007' has leading zeros</code></td><td>passed on as the number <b>0</b></td></tr>
+  <tr><td><code>3000000000</code></td><td><code>integer literal '3000000000' is too large (max 2147483647)</code></td><td>passed on as the number <b>0</b></td></tr>
+</table></div>
+<p>Why pass a bad number on as <code>0</code> instead of skipping it? In <code>let x = 007 in x</code>, skipping would leave <code>let x = in x</code>, and the parser would add a second, confusing error ("expected an expression"). Passing <code>0</code> gives exactly one message. The program is still rejected, because the error counter is now 1.</p>
+</section>
+
+<!-- ====================================================================== -->
+<section id="parser">
+<h2><span class="n">7</span>The parser (<code>src/parser.y</code>)<button class="small-btn mark" type="button" data-sec="parser">Mark as read</button></h2>
+<p class="section-sub">Tokens in, a tree out, or a message saying where the order of tokens went wrong.</p>
+
+<div class="io"><div><span class="lbl">In</span>tokens: <code>INT_LIT(1) PLUS INT_LIT(2) STAR INT_LIT(3)</code></div><div class="mid">parser</div><div><span class="lbl">Out</span>a tree: <code>Binary +</code> with <code>1</code> and <code>Binary *(2, 3)</code></div></div>
+
+<div class="plain"><span class="t">In plain words</span><p>A <a class="term" href="#g-grammar">grammar</a> is a list of rules like "an addition is an expression, a <code>+</code>, and a term". We write those rules in <code>parser.y</code>, each with a bit of C code that builds a tree node. The tool <a class="term" href="#g-bison">Bison</a> turns them into a C function, <code>yyparse()</code>, that reads the tokens, recognizes the rules, and runs our C code each time it recognizes one.</p></div>
+
+<h3>The shape of a Bison file</h3>
+<div class="code"><div class="head"><b>src/parser.y, in outline</b></div>
+<pre><code>%code requires { #include "ast.h" }   <span class="c">&lt;- also copied into parser.tab.h</span>
+%{ C prologue: includes, parsed_program, POS() %}
+%locations                            <span class="c">&lt;- every symbol gets a line:col</span>
+%define parse.error custom            <span class="c">&lt;- we write our own error messages</span>
+%expect 0                             <span class="c">&lt;- zero conflicts allowed</span>
+%union { int ival; char *sval; Node *node; Type *type; ... }   <span class="c">&lt;- kinds of values</span>
+%token THEN "'then'"                  <span class="c">&lt;- terminals (tokens) and their display names</span>
+%type &lt;node&gt; expr add_expr ...        <span class="c">&lt;- which nonterminal carries which kind of value</span>
+%%
+the grammar rules, each with an action { ... }
+%%
+yyreport_syntax_error(): our error messages</code></pre></div>
+
+<h3>Precedence comes from layers</h3>
+<p>The grammar has <b>one rule per <a class="term" href="#g-prec">precedence</a> level</b>, just like <code>expression / term / factor</code> in the lecture example. Each level is built out of the level below it. The lower a level, the tighter it binds:</p>
+<div class="code"><div class="head"><b>src/parser.y</b><span>the expression rules, shortened</span></div>
+<pre><code>expr      : LET ... | IF ... | FUN ... | or_expr        <span class="c">level 1, loosest</span>
+or_expr   : or_expr OR and_expr       | and_expr        <span class="c">level 2   ||</span>
+and_expr  : and_expr AND cmp_expr     | cmp_expr        <span class="c">level 3   &amp;&amp;</span>
+cmp_expr  : add_expr cmp_op add_expr  | add_expr        <span class="c">level 4   == != &lt; &lt;= &gt; &gt;=</span>
+add_expr  : add_expr PLUS mul_expr    | ...             <span class="c">level 5   + -</span>
+mul_expr  : mul_expr STAR unary       | ...             <span class="c">level 6   * /</span>
+unary     : MINUS unary | NOT unary   | call            <span class="c">level 7   -x  !b</span>
+call      : call LPAREN opt_args RPAREN | atom          <span class="c">level 8   f(x)</span>
+atom      : INT_LIT | TRUE | FALSE | IDENT | LPAREN expr RPAREN   <span class="c">tightest</span></code></pre></div>
+<div class="plain"><span class="t">In plain words</span><p>Read <code>add_expr : add_expr PLUS mul_expr</code> as "an addition is: something already added up, a plus, and a <b>product</b>". Because the right side of <code>+</code> must be a whole product, <code>2 * 3</code> is finished before the <code>+</code> can use it. That alone makes <code>*</code> bind tighter than <code>+</code>.</p></div>
+
+<div class="two">
+<figure>
+<svg viewBox="0 0 360 196" role="img" aria-label="tree of 1 + 2 * 3">
+  <path class="ed" d="M180 42 L90 80"/><path class="ed" d="M180 42 L260 80"/>
+  <path class="ed" d="M260 112 L200 150"/><path class="ed" d="M260 112 L310 150"/>
+  <g class="nd hl"><rect x="130" y="10" width="100" height="32" rx="7"/><text x="180" y="26">Binary +</text></g>
+  <g class="nd"><rect x="40" y="80" width="100" height="32" rx="7"/><text x="90" y="96">Int 1</text></g>
+  <g class="nd"><rect x="210" y="80" width="100" height="32" rx="7"/><text x="260" y="96">Binary *</text></g>
+  <g class="nd"><rect x="155" y="150" width="90" height="32" rx="7"/><text x="200" y="166">Int 2</text></g>
+  <g class="nd"><rect x="265" y="150" width="90" height="32" rx="7"/><text x="310" y="166">Int 3</text></g>
+</svg>
+<figcaption><code>1 + 2 * 3</code> = 1 + (2 * 3) = 7</figcaption>
+</figure>
+<figure>
+<svg viewBox="0 0 360 196" role="img" aria-label="tree of 10 - 3 - 2">
+  <path class="ed" d="M200 42 L120 80"/><path class="ed" d="M200 42 L290 80"/>
+  <path class="ed" d="M120 112 L65 150"/><path class="ed" d="M120 112 L175 150"/>
+  <g class="nd hl"><rect x="150" y="10" width="100" height="32" rx="7"/><text x="200" y="26">Binary -</text></g>
+  <g class="nd"><rect x="70" y="80" width="100" height="32" rx="7"/><text x="120" y="96">Binary -</text></g>
+  <g class="nd"><rect x="245" y="80" width="90" height="32" rx="7"/><text x="290" y="96">Int 2</text></g>
+  <g class="nd"><rect x="20" y="150" width="90" height="32" rx="7"/><text x="65" y="166">Int 10</text></g>
+  <g class="nd"><rect x="130" y="150" width="90" height="32" rx="7"/><text x="175" y="166">Int 3</text></g>
+</svg>
+<figcaption><code>10 - 3 - 2</code> = (10 - 3) - 2 = 5: left-associative</figcaption>
+</figure>
+</div>
+<ul>
+  <li><b><a class="term" href="#g-assoc">Left-associative</a> <code>-</code></b>: in <code>add_expr : add_expr MINUS mul_expr</code>, the repeated part (<code>add_expr</code>) is on the <b>left</b>, so a chain grows to the left: <code>(10 - 3) - 2</code>.</li>
+  <li><b><code>1 &lt; 2 &lt; 3</code> is an error</b>: <code>cmp_expr</code> needs a plain <code>add_expr</code> on both sides, and <code>1 &lt; 2</code> is not one. So comparisons can't be chained (spec §3.2).</li>
+  <li><b><code>let</code>, <code>if</code>, <code>fun</code> reach as far right as possible</b>: their last part is a whole <code>expr</code>. In <code>if c then 1 else 2 + 3</code>, the else branch is <code>2 + 3</code>.</li>
+  <li><b>Types use the same trick</b>: <code>type : atype ARROW type</code> repeats on the <b>right</b>, so <code>int -&gt; int -&gt; int</code> means <code>int -&gt; (int -&gt; int)</code>.</li>
+</ul>
+
+<h3>What Bison's parser actually does: shift and reduce</h3>
+<p>The parser keeps a <b>stack</b>. At each step it looks at the stack and the next token, then either <b>shifts</b> (pushes the token) or <b>reduces</b> (replaces the top pieces with a rule's name, and runs that rule's C code). Here is <code>1 + 2 * 3</code>, with the chain of one-step reductions (<code>INT_LIT</code> to <code>atom</code> to <code>call</code> to <code>unary</code> to ...) written as one line:</p>
+<div class="table-wrap"><table>
+  <tr><th style="width:4%">#</th><th style="width:30%">Stack (top on the right)</th><th style="width:12%">Next token</th><th>Action</th></tr>
+  <tr><td>1</td><td><em>(empty)</em></td><td><code>1</code></td><td>shift <code>1</code></td></tr>
+  <tr><td>2</td><td><code>1</code></td><td><code>+</code></td><td>reduce <code>1</code> up to <code>add_expr</code> (a <code>+</code> can only follow an <code>add_expr</code>). Builds <code>Int 1</code>.</td></tr>
+  <tr><td>3</td><td><code>add_expr</code></td><td><code>+</code></td><td>shift <code>+</code></td></tr>
+  <tr><td>4</td><td><code>add_expr +</code></td><td><code>2</code></td><td>shift <code>2</code></td></tr>
+  <tr><td>5</td><td><code>add_expr + 2</code></td><td><code>*</code></td><td>reduce <code>2</code> up to <code>mul_expr</code> only: a <code>*</code> continues a <code>mul_expr</code>. Builds <code>Int 2</code>.</td></tr>
+  <tr><td>6</td><td><code>add_expr + mul_expr</code></td><td><code>*</code></td><td><b>shift <code>*</code>, not reduce the addition.</b> This decision is the precedence.</td></tr>
+  <tr><td>7</td><td><code>add_expr + mul_expr *</code></td><td><code>3</code></td><td>shift <code>3</code></td></tr>
+  <tr><td>8</td><td><code>add_expr + mul_expr * 3</code></td><td>end</td><td>reduce <code>3</code> to <code>unary</code>, then <code>mul_expr * unary</code> to <code>mul_expr</code>. Builds <code>Binary *</code>.</td></tr>
+  <tr><td>9</td><td><code>add_expr + mul_expr</code></td><td>end</td><td>reduce <code>add_expr + mul_expr</code> to <code>add_expr</code>. Builds <code>Binary +</code>.</td></tr>
+  <tr><td>10</td><td><code>add_expr</code></td><td>end</td><td>reduce up to <code>expr</code>: done.</td></tr>
+</table></div>
+<p>Notice the order the nodes were built: <code>Int 1</code>, <code>Int 2</code>, <code>Int 3</code>, <code>Binary *</code>, <code>Binary +</code>. Children are always built before their parent: the tree grows <b>bottom-up</b>. When the very last rule (<code>program</code>) is reduced, the whole tree is finished.</p>
+<div class="key"><span class="t">Key idea: <code>%expect 0</code></span><p>A <a class="term" href="#g-conflict">conflict</a> is a step where Bison can't decide between shift and reduce, meaning the grammar is ambiguous there. <code>%expect 0</code> says "I expect none", so any conflict stops the build with an error. Our grammar has none.</p></div>
+
+<h3>Reading one rule's action</h3>
+<div class="code"><div class="head"><b>src/parser.y</b><span>real code</span></div>
+<pre><code>add_expr
+    : add_expr PLUS mul_expr    { $$ = node_binary(OP_ADD, $1, $3, POS(@2)); }</code></pre></div>
+<div class="table-wrap"><table>
+  <tr><th style="width:18%">Piece</th><th>Means</th><th style="width:30%">In <code>1 + 2 * 3</code></th></tr>
+  <tr><td><code>$1</code></td><td>the value of part 1 (<code>add_expr</code>): the node already built for the left side</td><td><code>Int 1</code></td></tr>
+  <tr><td><code>$3</code></td><td>the value of part 3 (<code>mul_expr</code>): the node for the right side</td><td><code>Binary *</code></td></tr>
+  <tr><td><code>@2</code></td><td>the location of part 2, the <code>+</code> token</td><td>line 1, column 3</td></tr>
+  <tr><td><code>POS(@2)</code></td><td>a small macro: expands to "its line, its column"</td><td><code>1, 3</code></td></tr>
+  <tr><td><code>$$</code></td><td>the value this rule produces: the new node</td><td><code>Binary +</code></td></tr>
+</table></div>
+<p class="small muted">How does Bison know <code>$1</code> is a <code>Node *</code>? The <code>%union</code> lists every kind of value (int, string, <code>Node *</code>, <code>Type *</code>, lists), and <code>%type &lt;node&gt; add_expr</code> says <code>add_expr</code> carries a <code>Node *</code>. At the end, the top rule stores the whole program in the global <code>parsed_program</code>, which <code>main.c</code> reads.</p>
+
+<h3>Syntax error messages</h3>
+<p>Bison's default message is just "syntax error". Because of <code>%define parse.error custom</code>, Bison calls our function <code>yyreport_syntax_error()</code> instead and gives it three things: the unexpected token, its location, and <b>the list of tokens that would have been valid there</b>. (<code>%define parse.lac full</code>, "lookahead correction", makes that list exact.)</p>
+<p>The raw list is often long. After <code>if true</code>, a <code>then</code> would be valid, but so would <code>+ - * / == &lt; &amp;&amp; || (</code>, because <code>true</code> could still continue as a bigger expression. So the list is shortened with two rules:</p>
+<ol class="steps-num">
+  <li><b>Drop the operators.</b> They can follow almost any expression, so naming them never helps. (If only operators are left, keep them.)</li>
+  <li><b>If a number would be valid</b>, then any expression would be, so say "expected an expression" instead of listing everything.</li>
+</ol>
+<div class="code"><div class="head"><b>real messages</b></div>
+<pre><code>print_int(if true else 1)    unexpected 'else', expected 'then'
+print_int(1 +  (end of file) unexpected end of file, expected an expression
+print_bool(1 &lt; 2 &lt; 3)        unexpected '&lt;', expected ')' or ','
+(an empty file)              unexpected end of file, expected 'fn'</code></pre></div>
+<p class="small muted">The quoted names come from the <code>%token</code> lines: <code>%token THEN "'then'"</code> gives the token <code>THEN</code> the display name <code>'then'</code>.</p>
+
+<h3>Cleaning up after a syntax error</h3>
+<p>When the parser gives up, its stack still holds half-built nodes and copied strings. <code>%destructor { node_free($$); } &lt;node&gt;</code> tells Bison how to free each kind of value it throws away. The macOS <code>leaks</code> tool found 0 leaks on a program with a syntax error.</p>
+<div class="todo"><span class="t">Not done yet: error recovery</span><p>Right now the parser stops at the first syntax error. Next (2026-12-09) comes <a class="term" href="#g-recovery">panic-mode recovery</a>: special <code>error</code> rules that, after a mistake, skip tokens until a safe one (<code>in</code>, <code>then</code>, <code>else</code>, <code>let</code>, <code>)</code>, <code>fn</code>, end of file) and then continue. One run can then report several independent syntax errors.</p></div>
+</section>
+
+<!-- ====================================================================== -->
+<section id="ast">
+<h2><span class="n">8</span>The AST and types (<code>src/ast.h</code>, <code>ast.c</code>)<button class="small-btn mark" type="button" data-sec="ast">Mark as read</button></h2>
+<p class="section-sub">The data structures every stage after the parser works on.</p>
+
+<div class="plain"><span class="t">In plain words</span><p>The AST is the program stored as a tree of C structs. Every operation, name, number and call becomes one <b>node</b>, and a node points to its parts (its children). <code>ast.c</code> has the functions to build nodes, print the tree (<code>--emit-ast</code>) and free it.</p></div>
+
+<h3>One struct for every kind of node</h3>
+<p>Like the lecture's <code>ast.h</code>, there is only one node struct. A <code>kind</code> field says what the node is, and a <a class="term" href="#g-union"><code>union</code></a> holds the fields for that kind:</p>
+<div class="code"><div class="head"><b>src/ast.h</b><span>real code, some variants left out</span></div>
+<pre><code>typedef struct Node {
+    NodeKind kind;          <span class="c">/* N_INT, N_BOOL, N_VAR, N_UNARY, N_BINARY, N_IF, N_LET, N_FUN, N_CALL */</span>
+    int line, col;          <span class="c">/* where to point in an error message */</span>
+    Type *type;             <span class="c">/* filled in by the checker; NULL until then */</span>
+    union {
+        int int_value;                                          <span class="c">/* N_INT */</span>
+        char *name;                                             <span class="c">/* N_VAR */</span>
+        struct { Op op; struct Node *left, *right; } binary;    <span class="c">/* N_BINARY */</span>
+        struct { char *name; Type *annot;                       <span class="c">/* N_LET */</span>
+                 struct Node *value, *body; } let;
+        struct { struct Node *callee; NodeList args; } call;    <span class="c">/* N_CALL */</span>
+        ...
+    } as;
+} Node;</code></pre></div>
+<div class="cref"><span class="t">C refresher: a <code>union</code> with a kind tag</span><p>A <code>union</code> is a box that holds <b>one</b> of its fields at a time; all fields share the same memory. The <code>kind</code> field tells you which one is in use, so code always checks it first: <code>if (n-&gt;kind == N_BINARY) { ... n-&gt;as.binary.left ... }</code>. Reading the wrong field would give garbage, which is why every function that walks the tree is a <code>switch (n-&gt;kind)</code>.</p></div>
+
+<p>Every kind of node, with what it holds:</p>
+<div class="table-wrap"><table>
+  <tr><th style="width:14%">Kind</th><th style="width:26%">Source example</th><th>Fields used</th></tr>
+  <tr><td><code>N_INT</code></td><td><code>42</code></td><td><code>int_value</code> = 42</td></tr>
+  <tr><td><code>N_BOOL</code></td><td><code>true</code></td><td><code>bool_value</code> = 1</td></tr>
+  <tr><td><code>N_VAR</code></td><td><code>y</code></td><td><code>name</code> = "y"</td></tr>
+  <tr><td><code>N_UNARY</code></td><td><code>-x</code>, <code>!b</code></td><td><code>op</code>, <code>operand</code></td></tr>
+  <tr><td><code>N_BINARY</code></td><td><code>a + b</code></td><td><code>op</code>, <code>left</code>, <code>right</code></td></tr>
+  <tr><td><code>N_IF</code></td><td><code>if c then a else b</code></td><td><code>cond</code>, <code>then_e</code>, <code>else_e</code></td></tr>
+  <tr><td><code>N_LET</code></td><td><code>let x: int = v in b</code></td><td><code>name</code>, <code>annot</code> (may be NULL), <code>value</code>, <code>body</code></td></tr>
+  <tr><td><code>N_FUN</code></td><td><code>fun (x: int) -&gt; x + 1</code></td><td><code>params</code>, <code>body</code></td></tr>
+  <tr><td><code>N_CALL</code></td><td><code>f(1, 2)</code></td><td><code>callee</code> (any expression), <code>args</code> (a list)</td></tr>
+</table></div>
+<p>Above the expressions sits the top level: a <code>Program</code> is a list of <code>FnDef</code>, and an <code>FnDef</code> holds a function's name, parameters, return type and body.</p>
+
+<h3>Where each node points in an error</h3>
+<p>The <code>line, col</code> of a node is chosen so that error messages point somewhere useful:</p>
+<div class="table-wrap"><table>
+  <tr><th style="width:24%">Node</th><th style="width:28%">Points at</th><th>Example (the bold part)</th></tr>
+  <tr><td>binary, unary</td><td>the operator</td><td><code>a <b>+</b> b</code>; later, a division-by-zero error points at the <code>/</code></td></tr>
+  <tr><td>let</td><td>the name being bound</td><td><code>let <b>y</b> = 1 in ...</code></td></tr>
+  <tr><td>call</td><td>the start of the callee</td><td><code><b>f</b>(1, 2)</code></td></tr>
+  <tr><td>if, fun</td><td>the keyword</td><td><code><b>if</b> c then ...</code></td></tr>
+  <tr><td>number, name</td><td>the token itself</td><td><code><b>42</b></code></td></tr>
+</table></div>
+
+<h3>Types</h3>
+<div class="code"><div class="head"><b>src/ast.h</b><span>real code</span></div>
+<pre><code>typedef enum { TY_INT, TY_BOOL, TY_FUNC, TY_ERROR } TypeKind;
+
+typedef struct Type {
+    TypeKind kind;
+    int nparams;                <span class="c">/* TY_FUNC only: parameter count and types */</span>
+    struct Type **params;
+    struct Type *ret;           <span class="c">/* TY_FUNC only: return type */</span>
+    struct Type *next_alloc;    <span class="c">/* every TY_FUNC is on one list, freed by types_free_all() */</span>
+} Type;</code></pre></div>
+<ul>
+  <li><b><code>int</code>, <code>bool</code> and <code>error</code> exist once each.</b> <code>type_int()</code> always returns the same object. They have no fields worth copying, so there's no reason to make more than one.</li>
+  <li><b>A function type</b> like <code>(int, bool) -&gt; int</code> is a <code>TY_FUNC</code> with <code>nparams = 2</code>, <code>params = [int, bool]</code>, <code>ret = int</code>.</li>
+  <li><b><code>type_equal(a, b)</code></b> compares by shape: two separately built <code>int -&gt; int</code> types are equal.</li>
+  <li><b><code>type_print()</code></b> writes a type back in source syntax: <code>int -&gt; int</code>, <code>(int, bool) -&gt; int</code>, <code>() -&gt; int</code>, and <code>(int -&gt; int) -&gt; int</code>. The brackets in the last one matter: without them it would read as <code>int -&gt; (int -&gt; int)</code>, a different type.</li>
+</ul>
+
+<h3>Who frees what</h3>
+<div class="table-wrap"><table>
+  <tr><th style="width:26%">Thing</th><th style="width:28%">Owned by</th><th>Freed by</th></tr>
+  <tr><td>a node</td><td>its parent node</td><td><code>node_free()</code>, which frees the node and, recursively, all its children</td></tr>
+  <tr><td>a name string</td><td>the node or parameter that stores it</td><td>freed together with that node</td></tr>
+  <tr><td>a function type</td><td>nobody (it's shared)</td><td><code>types_free_all()</code>, once, at the end of <code>main()</code></td></tr>
+</table></div>
+<p>Why are types different? One type object can be used in several places: a parameter's type is also part of its function's type. Deciding who "owns" it would be messy, and freeing it twice would crash. So every function type is put on one list when it's created, and the whole list is freed once at the end. Simple and safe.</p>
+<p class="small muted">Lists (parameters, arguments, functions) grow by one element at a time with <code>realloc</code>, like in the lecture's parser. <code>xmalloc</code> and <code>xrealloc</code> are <code>malloc</code> and <code>realloc</code> that stop the compiler with "out of memory" instead of returning NULL, so callers never need to check.</p>
+</section>
+
+<!-- ====================================================================== -->
+<section id="check">
+<h2><span class="n">9</span>The type checker (<code>src/check.c</code>)<button class="small-btn mark" type="button" data-sec="check">Mark as read</button></h2>
+<p class="section-sub">The tree in, the same tree out with a type on every node, or messages about what makes no sense.</p>
+
+<div class="io"><div><span class="lbl">In</span>the AST from the parser</div><div class="mid">checker</div><div><span class="lbl">Out</span>every node's <code>type</code> filled in, or errors</div></div>
+
+<div class="plain"><span class="t">In plain words</span><p>For every expression the checker asks two questions: <b>what kind of value is this</b>, and <b>is it used correctly</b>? It starts at the leaves (a number is an <code>int</code>) and works upwards (int plus int is int). To know what a name means, it keeps a list of the names currently visible, with their types.</p></div>
+
+<h3>The list of visible names, in two parts</h3>
+<p>The spec calls this list Γ (gamma). In the code it is split in two:</p>
+<ul>
+  <li><b>Globals</b>: the built-ins (<code>print_int</code>, <code>print_bool</code>) and every <code>fn</code>. Visible everywhere.</li>
+  <li><b>The scope stack</b>: local names, i.e. parameters and <code>let</code>s. When a scope begins, its name is <b>pushed</b> on top; when it ends, it's <b>popped</b>. To look a name up, search <b>from the top down</b>, then the globals.</li>
+</ul>
+<div class="plain"><span class="t">In plain words</span><p>Think of a pile of sticky notes. Each <code>let</code> puts a note on top ("x is an int"). To find <code>x</code>, you read from the top of the pile, so the newest note wins. When the <code>let</code>'s body ends, you take its note off again.</p></div>
+
+<h3>Two passes: why recursion just works</h3>
+<ol class="steps-num">
+  <li><b>Pass 1, signatures only.</b> For every <code>fn</code>, build its type from the declared parameter and return types and add it to the globals. Bodies are not looked at. This pass also reports duplicate functions, redefined built-ins and duplicate parameters, then checks that <code>fn main() -&gt; int</code> exists.</li>
+  <li><b>Pass 2, the bodies.</b> Check each body against its declared return type. By now every function's type is already known, so <code>fact</code> calling itself, or <code>is_even</code> calling <code>is_odd</code> that is defined later in the file, needs nothing special.</li>
+</ol>
+
+<h3>The central function: <code>check_expr()</code></h3>
+<p>One function with a <code>switch</code> on the node's kind. Each case is one type rule from spec §5.1. It returns the type and also stores it in <code>n-&gt;type</code>, where the code generator will read it:</p>
+<div class="code"><div class="head"><b>src/check.c</b><span>real code, the unary case shortened, comments added</span></div>
+<pre><code>static Type *check_expr(Node *n)
+{
+    Type *t = type_error();
+
+    switch (n-&gt;kind) {
+    case N_INT:    t = type_int();  break;          <span class="c">// 42 : int</span>
+    case N_BOOL:   t = type_bool(); break;          <span class="c">// true : bool</span>
+    case N_VAR:    t = check_var(n); break;         <span class="c">// look the name up</span>
+    case N_UNARY: { ... }                           <span class="c">// -int : int,  !bool : bool</span>
+    case N_BINARY: t = check_binary(n); break;      <span class="c">// int + int : int, ...</span>
+    case N_IF:     t = check_if(n);     break;
+    case N_LET:    t = check_let(n);    break;
+    case N_FUN:    t = check_fun(n);    break;
+    case N_CALL:   t = check_call(n);   break;
+    }
+    n-&gt;type = t;
+    return t;
+}</code></pre></div>
+<p>The cases call <code>check_expr</code> again on the children: <code>check_binary</code> checks the left and right sides first. This is <b>recursion</b>, and it's how a tree is usually walked: handle the children, then combine their results.</p>
+
+<h3>Looking up a name</h3>
+<div class="code"><div class="head"><b>src/check.c</b><span>real code, the error message shortened</span></div>
+<pre><code>static Type *check_var(Node *n)
+{
+    const char *name = n-&gt;as.name;
+
+    for (int i = scope_count - 1; i &gt;= 0; i--) {        <span class="c">/* newest binding first */</span>
+        if (strcmp(scope[i].name, name) == 0) {
+            if (i &lt; fun_floor) {
+                error_at(... "anonymous function cannot capture '%s' ...");
+            }
+            return scope[i].type;
+        }
+    }
+    Global *g = find_global(name);
+    if (g != NULL) {
+        return g-&gt;type;
+    }
+    error_at(n-&gt;line, n-&gt;col, "unbound variable '%s'", name);
+    return type_error();
+}</code></pre></div>
+<p>The loop counts <b>down</b> from the top of the stack: that is the "newest note wins" rule, and it is all that <a class="term" href="#g-shadow">shadowing</a> is. The <code>fun_floor</code> check is explained just below.</p>
+
+<h3>Example: <code>let</code> and shadowing</h3>
+<div class="code"><div class="head"><b>src/check.c</b><span>real code, the error branch shortened, comments added</span></div>
+<pre><code>static Type *check_let(Node *n)
+{
+    Type *value = check_expr(n-&gt;as.let.value);   <span class="c">/* 1. the value, BEFORE x exists */</span>
+    Type *bound = value;
+    if (n-&gt;as.let.annot != NULL) {               <span class="c">/* let x: int = ... */</span>
+        if (!compatible(value, n-&gt;as.let.annot)) { ... error ... }
+        bound = n-&gt;as.let.annot;
+    }
+    push(n-&gt;as.let.name, bound, n-&gt;line, n-&gt;col); <span class="c">/* 2. x exists from here */</span>
+    Type *body = check_expr(n-&gt;as.let.body);     <span class="c">/* 3. the body sees x */</span>
+    pop(1);                                      <span class="c">/* 4. x is gone again */</span>
+    return body;                                 <span class="c">/* the let's type is its body's type */</span>
+}</code></pre></div>
+<p>Take <code>fn f(x: int) -&gt; int = let x = x * 10 in x + 1</code>. The stack at each moment:</p>
+<div class="stacks">
+  <div class="stack"><div class="cap">1. checking <code>x * 10</code>: only the parameter exists</div><div class="items"><div class="bottom">bottom</div><div class="it hit">x : int (parameter)</div></div></div>
+  <div class="stack"><div class="cap">3. checking <code>x + 1</code>: the new <code>x</code> is found first</div><div class="items"><div class="bottom">bottom</div><div class="it">x : int (parameter)</div><div class="it hit">x : int (let)</div></div></div>
+  <div class="stack"><div class="cap">4. after the <code>let</code>: popped again</div><div class="items"><div class="bottom">bottom</div><div class="it">x : int (parameter)</div></div></div>
+</div>
+<p>Because the value is checked <b>before</b> the push, <code>let x = x * 10</code> reads the old <code>x</code> on the right side, exactly as the spec says.</p>
+
+<h3>Example: anonymous functions cannot capture</h3>
+<p>Spec §5.3: inside <code>fun (...) -&gt; body</code>, the body may only use its own parameters, its own <code>let</code>s, and globals. Using a local name of the function around it is a <a class="term" href="#g-capture">capture</a>, and Anka forbids it.</p>
+<div class="code"><div class="head"><b>src/check.c</b><span>real code</span></div>
+<pre><code>static Type *check_fun(Node *n)
+{
+    ParamList *ps = &amp;n-&gt;as.fun.params;
+    check_duplicate_params(ps);
+
+    int saved_floor = fun_floor;
+    fun_floor = scope_count;     <span class="c">/* everything below this is the enclosing function's */</span>
+    push_params(ps);
+    Type *body = check_expr(n-&gt;as.fun.body);
+    pop(ps-&gt;count);
+    fun_floor = saved_floor;
+
+    return params_type(ps, body);    <span class="c">/* (param types) -&gt; body type */</span>
+}</code></pre></div>
+<p>When a <code>fun</code> begins, the current height of the stack is saved as <code>fun_floor</code>, like drawing a line across the pile. Names <b>above</b> the line belong to the lambda; names <b>below</b> it belong to the outer function. <code>check_var</code> reports a capture if it finds a name below the line:</p>
+<div class="code"><div class="head"><b>tests/errors/type_capture.fpl</b></div>
+<pre><code>fn add_to_all(k: int) -&gt; int =
+  apply(fun (x: int) -&gt; x + k, 1)</code></pre></div>
+<div class="stacks">
+  <div class="stack"><div class="cap">checking <code>x + k</code> inside the <code>fun</code></div><div class="items"><div class="bottom">bottom</div><div class="it bad">k : int (outer parameter)</div><div class="floor">fun_floor</div><div class="it hit">x : int (fun parameter)</div></div></div>
+</div>
+<p><code>x</code> is above the line: fine. <code>k</code> is below it: error.</p>
+<div class="code"><div class="head"><b>output</b></div>
+<pre><code>type_capture.fpl:4:29: error: anonymous function cannot capture 'k' (bound at 3:15); pass it as a parameter instead</code></pre></div>
+<p>The globals are searched separately, so a lambda may still use any top-level function and the built-ins. And this rule is what will make code generation for <code>fun</code> easy: a lambda that uses no outer variables can simply become an ordinary top-level function.</p>
+
+<h3>The <code>error</code> type: one mistake, one message</h3>
+<p>When an expression fails to check, its type becomes <code>error</code>. The helper <code>compatible(a, b)</code> treats <code>error</code> as matching <b>anything</b>, without a new message. So a mistake doesn't spread a wave of messages through everything that uses the broken part (a <a class="term" href="#g-cascade">cascade</a>).</p>
+<div class="code"><div class="head"><b>bad.fpl</b></div>
+<pre><code>fn main() -&gt; int =
+  let x = if true then 1 else false in   <span class="c">// mistake 1: the branches differ, so x gets type "error"</span>
+  print_int(x + y)                       <span class="c">// mistake 2: y doesn't exist</span></code></pre></div>
+<div class="code"><div class="head"><b>fplc bad.fpl --check</b></div>
+<pre><code>bad.fpl:2:11: error: branches of 'if' have different types: 'then' is int, 'else' is bool
+bad.fpl:3:17: error: unbound variable 'y'</code></pre></div>
+<p>Exactly <b>two</b> messages for two mistakes. Without the <code>error</code> type there would be a third one, "left operand of '+': expected int, found ...", for <code>x</code>, which only repeats the first problem.</p>
+
+<h3>Checking a call</h3>
+<ol class="steps-num">
+  <li>Check the callee. If it isn't a function: <code>'x' is not a function, it has type int</code>.</li>
+  <li>Count the arguments. If wrong: <code>'f' expects 1 argument, found 2 (Anka has no partial application)</code>.</li>
+  <li>Check each argument against its parameter: <code>argument 1 of 'f': expected int -&gt; int, found int</code>.</li>
+  <li>The call's type is the function's return type, even after an error in step 2 or 3, so whatever uses the result is not reported again.</li>
+</ol>
+<p>The callee can be any expression of function type: a parameter <code>f(x)</code>, or a call that returns a function, as in <code>pick(b)(7)</code>.</p>
+</section>
+
+<!-- ====================================================================== -->
+<section id="codegen">
+<h2><span class="n">10</span>The code generator (<code>src/codegen.c</code>)<button class="small-btn mark" type="button" data-sec="codegen">Mark as read</button></h2>
+<p class="section-sub">The checked tree in, LLVM IR text out.</p>
+
+<div class="io"><div><span class="lbl">In</span>the typed AST</div><div class="mid">codegen</div><div><span class="lbl">Out</span><code>prog.ll</code>: LLVM IR text</div></div>
+
+<div class="plain"><span class="t">In plain words</span><p>The code generator walks the tree, like the checker, but instead of computing types it <b>writes instructions</b>: one line of LLVM IR for each operation. It never has to check anything, because the checker already did.</p></div>
+
+<h3>LLVM IR in five minutes</h3>
+<p><a class="term" href="#g-ir">LLVM IR</a> is a simple assembly language for an imaginary computer with unlimited registers. clang turns it into real machine code. These are all the pieces we use so far:</p>
+<div class="table-wrap"><table>
+  <tr><th style="width:42%">IR</th><th>Means</th></tr>
+  <tr><td><code>define i32 @anka.f(i32 %x) { ... }</code></td><td>a function that takes a 32-bit integer and returns one</td></tr>
+  <tr><td><code>declare i32 @print_int(i32)</code></td><td>"this function exists, its code is somewhere else"</td></tr>
+  <tr><td><code>L.entry:</code></td><td>a label: names the start of a block of instructions</td></tr>
+  <tr><td><code>%t.2 = add i32 %t.1, 2</code></td><td>add, and put the result in a new slot <code>%t.2</code></td></tr>
+  <tr><td><code>sub</code>, <code>mul</code></td><td>subtract, multiply</td></tr>
+  <tr><td><code>icmp slt i32 %a, %b</code></td><td>compare: is a <b>s</b>igned <b>l</b>ess <b>t</b>han b? Result is an <code>i1</code></td></tr>
+  <tr><td><code>xor i1 %b, true</code></td><td>flip a bool (that's how <code>!b</code> is written)</td></tr>
+  <tr><td><code>%t.3 = call i32 @f(i32 %t.2)</code></td><td>call a function</td></tr>
+  <tr><td><code>ret i32 %t.3</code></td><td>return a value</td></tr>
+</table></div>
+<p><b>Types:</b> Anka <code>int</code> is <code>i32</code> (32 bits; <code>add</code> simply wraps around on overflow, which is what the spec wants), <code>bool</code> is <code>i1</code> (1 bit), and <b>any function value is <code>ptr</code></b>, the address of the function.</p>
+<div class="key"><span class="t">Key idea: SSA</span><p>LLVM IR is in <a class="term" href="#g-ssa">SSA</a> form: every slot like <code>%t.1</code> gets its value <b>once</b> and never changes. Picture writing each intermediate result on a fresh, numbered card that you never erase. In C this would be a hard rule to follow, but Anka never changes a variable either, so the two fit perfectly. A <code>let</code> doesn't need a slot of its own: it just gives a name to a card that already exists.</p></div>
+
+<h3>The key idea: every expression says where its result is</h3>
+<p><code>gen_expr(node)</code> writes the instructions needed to compute a node, and returns a <code>Value</code> saying <b>where the result can be found</b>, so the caller can use it in its own instruction:</p>
+<div class="code"><div class="head"><b>src/codegen.c</b><span>real code</span></div>
+<pre><code>typedef struct {
+    ValueKind kind;     <span class="c">/* V_INT, V_BOOL, V_TEMP, V_LOCAL, V_FN, V_BUILTIN */</span>
+    int num;            <span class="c">/* V_INT: the value; V_BOOL: 0/1; V_TEMP: N of %t.N */</span>
+    const char *name;   <span class="c">/* V_LOCAL, V_FN, V_BUILTIN */</span>
+} Value;</code></pre></div>
+<div class="table-wrap"><table>
+  <tr><th style="width:24%">Expression</th><th style="width:36%">Instructions written</th><th>Value returned, printed as</th></tr>
+  <tr><td><code>42</code></td><td>none</td><td><code>42</code> (a constant)</td></tr>
+  <tr><td><code>true</code></td><td>none</td><td><code>true</code></td></tr>
+  <tr><td><code>x</code> (a parameter)</td><td>none</td><td><code>%x</code></td></tr>
+  <tr><td><code>double</code> (as a value)</td><td>none</td><td><code>@anka.double</code></td></tr>
+  <tr><td><code>y + 2</code></td><td><code>%t.2 = add i32 %t.1, 2</code></td><td><code>%t.2</code></td></tr>
+  <tr><td><code>let y = e in b</code></td><td>e's instructions, then b's</td><td>whatever b returned</td></tr>
+</table></div>
+
+<p><code>gen_binary</code> shows the pattern every operation follows: generate the left side, then the right side (the spec says left first), then write one instruction that combines them into a new slot.</p>
+<div class="code"><div class="head"><b>src/codegen.c</b><span>real code; the switch choosing "add", "mul", "icmp slt", ... left out</span></div>
+<pre><code>    Value l = gen_expr(n-&gt;as.binary.left);      <span class="c">/* left operand first */</span>
+    Value r = gen_expr(n-&gt;as.binary.right);
+    Value t = new_temp();                       <span class="c">/* the next free %t.N */</span>
+    fprintf(out, "  ");
+    put_value(t);
+    fprintf(out, " = %s %s ", instr, lltype(n-&gt;as.binary.left-&gt;type));
+    put_value(l);
+    fprintf(out, ", ");
+    put_value(r);
+    fprintf(out, "\n");                         <span class="c">/* e.g.   %t.2 = add i32 %t.1, 2 */</span>
+    return t;</code></pre></div>
+<p>And <code>let</code> writes nothing at all. Codegen keeps its own small name list, <code>env</code>, mapping names to Values:</p>
+<div class="code"><div class="head"><b>src/codegen.c</b><span>real code</span></div>
+<pre><code>    case N_LET: {
+        Value value = gen_expr(n-&gt;as.let.value);
+        env_push(n-&gt;as.let.name, value);        <span class="c">/* no instruction: x just names the value */</span>
+        Value body = gen_expr(n-&gt;as.let.body);
+        env_count--;
+        return body;
+    }</code></pre></div>
+
+<h3>Step by step: generating <code>main</code> of <code>demo.fpl</code></h3>
+<div class="table-wrap"><table>
+  <tr><th style="width:4%">#</th><th style="width:24%">Node</th><th style="width:40%">Writes</th><th>Returns</th></tr>
+  <tr><td>1</td><td><code>Var double</code></td><td>nothing</td><td><code>@anka.double</code></td></tr>
+  <tr><td>2</td><td><code>Int 20</code></td><td>nothing</td><td><code>20</code></td></tr>
+  <tr><td>3</td><td><code>Call</code> (double(20))</td><td><code>%t.1 = call i32 @anka.double(i32 20)</code></td><td><code>%t.1</code></td></tr>
+  <tr><td>4</td><td><code>Let y</code></td><td>nothing; remembers <b>y means <code>%t.1</code></b></td><td></td></tr>
+  <tr><td>5</td><td><code>Var print_int</code></td><td>nothing</td><td><code>@print_int</code></td></tr>
+  <tr><td>6</td><td><code>Var y</code></td><td>nothing; looks y up in <code>env</code></td><td><code>%t.1</code></td></tr>
+  <tr><td>7</td><td><code>Int 2</code></td><td>nothing</td><td><code>2</code></td></tr>
+  <tr><td>8</td><td><code>Binary +</code></td><td><code>%t.2 = add i32 %t.1, 2</code></td><td><code>%t.2</code></td></tr>
+  <tr><td>9</td><td><code>Call</code> (print_int(...))</td><td><code>%t.3 = call i32 @print_int(i32 %t.2)</code></td><td><code>%t.3</code></td></tr>
+  <tr><td>10</td><td>end of the function</td><td><code>ret i32 %t.3</code></td><td></td></tr>
+</table></div>
+<p>Compare with the IR in section 3: these are exactly its lines, in the same order.</p>
+
+<h3>Functions as values: calling through a pointer</h3>
+<div class="code"><div class="head"><b>ap.fpl</b></div>
+<pre><code>fn apply(f: int -&gt; int, x: int) -&gt; int = f(x)
+fn main() -&gt; int = apply(print_int, 7)</code></pre></div>
+<div class="code"><div class="head"><b>fplc ap.fpl --emit-ll</b><span>part</span></div>
+<pre><code>define i32 @anka.apply(ptr %f, i32 %x) {
+L.entry:
+  %t.1 = call i32 %f(i32 %x)                          <span class="c">; call whatever function %f points to</span>
+  ret i32 %t.1
+}
+
+define i32 @anka.main() {
+L.entry:
+  %t.1 = call i32 @anka.apply(ptr @print_int, i32 7)  <span class="c">; pass print_int's address</span>
+  ret i32 %t.1
+}</code></pre></div>
+<p>Passing a function means passing its address (a <a class="term" href="#g-ptr"><code>ptr</code></a>), and calling a value means <code>call i32 %f(...)</code>. Since LLVM 15 every pointer has the same type <code>ptr</code>, so this is all it takes. The checker already guaranteed that the types match.</p>
+
+<h3>Naming: every invented name contains a dot</h3>
+<div class="table-wrap"><table>
+  <tr><th style="width:22%">Name</th><th style="width:30%">What it is</th><th>Why written this way</th></tr>
+  <tr><td><code>%t.1</code>, <code>%t.2</code></td><td>temporary slots, counted per function</td><td>Anka names can't contain a dot, so a parameter called <code>t1</code> can never clash with them</td></tr>
+  <tr><td><code>%x</code></td><td>the parameter <code>x</code></td><td>readable, and safe because of the rule above</td></tr>
+  <tr><td><code>L.entry</code></td><td>the label of the first block</td><td>same rule: a parameter called <code>entry</code> can't clash</td></tr>
+  <tr><td><code>@anka.double</code></td><td>the user function <code>double</code></td><td>a user's <code>fn printf</code> can't clash with C's <code>printf</code></td></tr>
+  <tr><td><code>@print_int</code></td><td>a built-in</td><td>its real C name in <code>runtime.c</code>, so the linker finds it</td></tr>
+  <tr><td><code>@main</code></td><td>C's starting point</td><td>calls <code>@anka.main</code>, ignores its result, returns 0 (spec §5.5)</td></tr>
+</table></div>
+<p class="small muted"><b><code>zeroext</code></b>: every <code>i1</code> (bool) parameter is marked <code>zeroext</code>. C passes a <code>bool</code> widened to a full register filled with zeros, and <code>print_bool</code> is C code, so we follow the same convention everywhere. That keeps direct calls and calls through a pointer consistent.</p>
+
+<h3>Not done yet, and why these are the harder part</h3>
+<div class="todo"><span class="t">Not done yet (planned for 2026-12-10)</span>
+<ul>
+  <li><b><code>if c then a else b</code></b> needs several <a class="term" href="#g-block">blocks</a>: <code>br i1 %c, label %then, label %else</code> jumps to one of two blocks, each computes its value, both jump to a join block, and there a <code>phi</code> picks "a if we came from then, b if we came from else". <code>phi</code> is how SSA merges two values.</li>
+  <li><b><code>&amp;&amp;</code> and <code>||</code></b> use the same pattern, so the right side is only computed when it's needed (short-circuit).</li>
+  <li><b><code>/</code></b> needs a check first: if the divisor is 0, call a runtime function that prints the error and exits with 1. And <code>-2147483648 / -1</code> is undefined in LLVM, so it gets its own check.</li>
+  <li><b><code>fun</code></b> becomes a hidden top-level function ("lambda lifting"), and the lambda's value is its address. Easy, because the checker already ensured lambdas capture nothing.</li>
+</ul>
+<p>Until then, these report <code>code generation for 'if' is not implemented yet</code>, exit with 1, and <code>main.c</code> deletes the half-written <code>.ll</code>. A clear failure instead of wrong code.</p></div>
+</section>
+
+<!-- ====================================================================== -->
+<section id="runtime">
+<h2><span class="n">11</span><code>runtime.c</code> and linking<button class="small-btn mark" type="button" data-sec="runtime">Mark as read</button></h2>
+<p class="section-sub">How a compiled Anka program manages to print anything.</p>
+<div class="code"><div class="head"><b>runtime.c</b><span>real code</span></div>
+<pre><code>int print_int(int n)
+{
+    printf("%d\n", n);
+    return 0;
+}
+
+int print_bool(bool b)
+{
+    printf("%s\n", b ? "true" : "false");
+    return 0;
+}</code></pre></div>
+<div class="plain"><span class="t">In plain words</span><p>Our IR only says "there is a function <code>@print_int</code> somewhere" (<code>declare</code>). When clang builds <code>prog.ll</code> and <code>runtime.c</code> together, the <a class="term" href="#g-linker">linker</a> finds a function with exactly that name in <code>runtime.c</code> and connects the call to it, like looking up a name in a phone book. That's why built-ins keep their plain C names.</p></div>
+<div class="code"><div class="head"><b>terminal</b></div>
+<pre><code>clang -Wno-override-module prog.ll runtime.c -o prog</code></pre></div>
+<p class="small muted">Why <code>-Wno-override-module</code>: our <code>.ll</code> doesn't name a <a class="term" href="#g-triple">target machine</a>, so the same file works on macOS and on Linux. clang fills in the current machine and warns that it did. Tested on 2026-12-08: it warns even when the target is simply missing. The flag hides only that one warning.</p>
+</section>
+
+<!-- ====================================================================== -->
+<section id="tests">
+<h2><span class="n">12</span>Tests<button class="small-btn mark" type="button" data-sec="tests">Mark as read</button></h2>
+<p class="section-sub">How we know it works, and how we'd know if it broke.</p>
+
+<div class="code"><div class="head"><b>tests/</b></div>
+<pre><code>tests/valid/X.fpl     + X.expected    what the program must print
+tests/errors/X.fpl    + X.expected    the exact error message(s) fplc must print
+tests/recovery/X.fpl  + X.expected    several errors from one run, no cascades</code></pre></div>
+<p><code>./run_tests.sh</code> (or <code>make test</code>) builds the compiler and then, for each test:</p>
+<ul>
+  <li><b>valid</b>: compile with <code>--emit-ll</code>, verify the IR with <code>opt -passes=verify</code> (LLVM's own correctness checker), link with clang, run it, and compare what it printed with <code>X.expected</code>. The exit status must be 0.</li>
+  <li><b>errors and recovery</b>: run <code>fplc --check</code> from <em>inside</em> the test's folder (so messages start with <code>X.fpl:</code> instead of a long path). The exit status must be 1, and the messages must match <code>X.expected</code> exactly.</li>
+</ul>
+<div class="key"><span class="t">Key idea: expected outputs are worked out by hand</span><p>Every <code>.expected</code> file was written from the spec, with columns counted character by character, <b>before</b> running the compiler. If we copied the compiler's own output, the test would only prove that the compiler agrees with itself.</p></div>
+
+<div class="table-wrap"><table>
+  <tr><th style="width:34%">Test</th><th>What it shows</th></tr>
+  <tr><td><code>valid/print42</code></td><td>the walking skeleton: the smallest program</td></tr>
+  <tr><td><code>valid/arith_precedence</code></td><td><code>*</code> before <code>+</code>, left-associative <code>-</code>, unary minus, overflow wraps, shadowing, <code>x - -x</code></td></tr>
+  <tr><td><code>valid/functions</code></td><td>2-parameter calls, calling a function defined later, function values, a built-in as a value, <code>f()(x)</code>, <code>print_bool</code>, <code>!</code></td></tr>
+  <tr><td><code>errors/lex_bad_char</code></td><td><code>@</code> is reported and skipped, with no follow-up error</td></tr>
+  <tr><td><code>errors/syntax_*</code> (3 files)</td><td>missing <code>then</code>, unexpected end of file, chained comparison</td></tr>
+  <tr><td><code>errors/type_*</code> (4 files)</td><td>wrong operand type, wrong argument count, unbound name, capture</td></tr>
+  <tr><td><code>recovery/three_type_errors</code></td><td>the spec's §8.2 example: 3 independent errors in one run</td></tr>
+</table></div>
+<p>Result on 2026-12-08: <b>12 passed, 0 failed</b>.</p>
+
+<h3>Three extra checks</h3>
+<ul>
+  <li><b>Truncation:</b> every test file cut off at every possible position, in every mode: 9,693 runs, <b>0 crashes</b>. The directive requires that a cut-off file never crashes the compiler.</li>
+  <li><b>Memory:</b> the macOS <code>leaks</code> tool found <b>0 leaks</b> on a valid program, a program with type errors, and one with a syntax error.</li>
+  <li><b>Mutation:</b> changing <code>add</code> to <code>sub</code> in codegen on purpose made 2 tests fail, so the suite really checks the output. The professor will try this at the demo. Lesson learned: after changing a file back, run <code>make clean</code> first, or <code>make</code> may keep the old build because of file timestamps.</li>
+</ul>
+</section>
+
+<!-- ====================================================================== -->
+<section id="left">
+<h2><span class="n">13</span>What is left<button class="small-btn mark" type="button" data-sec="left">Mark as read</button></h2>
+<p class="section-sub">The plan from here to the demo.</p>
+<div class="table-wrap"><table>
+  <tr><th style="width:18%">When</th><th>Work</th></tr>
+  <tr><td>Wed 2026-12-09</td><td>Panic-mode recovery in the parser; at least 5 syntax-error tests, 5 type-error tests, 3 recovery tests</td></tr>
+  <tr><td>Thu 2026-12-10</td><td>Codegen for <code>if</code> (<code>br</code> + <code>phi</code>), <code>&amp;&amp;</code>/<code>||</code>, <code>/</code> with the division-by-zero check, <code>fun</code>; 10+ valid tests, one 30+ line program, <code>examples/</code></td></tr>
+  <tr><td>Fri 2026-12-11</td><td><code>SPEC.md</code>, the LLM experiment, the BPE comparison</td></tr>
+  <tr><td>Sat-Sun 12-12/13</td><td><code>REPORT.pdf</code>, README, packaging, a dry run from an empty folder, submit</td></tr>
+  <tr><td>Mon 2026-12-14</td><td>Demo slide and rehearsal</td></tr>
+</table></div>
+</section>
+
+<!-- ====================================================================== -->
+<section id="qa">
+<h2><span class="n">14</span>Questions for class<button class="small-btn mark" type="button" data-sec="qa">Mark as read</button></h2>
+<p class="section-sub">Answer each one out loud first, then open it to compare.</p>
+
+<details><summary>Why is <code>==</code> one token and not two <code>=</code>?</summary><div>
+<p>Maximal munch: Flex always takes the longest match. <code>"=="</code> matches 2 characters, <code>"="</code> only 1.</p></div></details>
+
+<details><summary>Both <code>"then"</code> and the identifier pattern match 4 characters. Why is <code>then</code> a keyword?</summary><div>
+<p>On a tie in length, the rule listed first wins (rule priority), and the keyword rules are listed before the identifier rule in <code>lexer.l</code>.</p></div></details>
+
+<details><summary>How does your lexer know the column of a token?</summary><div>
+<p><code>YY_USER_ACTION</code> runs <code>set_location()</code> before every rule. It saves the current column as the token's start, then walks the token's text: one column per character, back to 1 after a newline. Flex skips this hook for the end-of-file rule, so that rule sets the position by hand. That was a real bug.</p></div></details>
+
+<details><summary>Why does the lexer copy names with <code>strdup</code>?</summary><div>
+<p><code>yytext</code> is a buffer Flex reuses for the next token. To keep a name after that, it must be copied into memory of its own. The AST then owns the copy and frees it.</p></div></details>
+
+<details><summary>How does your grammar make <code>*</code> bind tighter than <code>+</code>?</summary><div>
+<p>One grammar layer per precedence level. <code>add_expr : add_expr PLUS mul_expr</code> needs a whole <code>mul_expr</code> on its right, so <code>2 * 3</code> is complete before the addition uses it. In shift-reduce terms: with <code>add_expr + mul_expr</code> on the stack and <code>*</code> next, the parser shifts instead of reducing the addition.</p></div></details>
+
+<details><summary>Why is <code>10 - 3 - 2</code> equal to 5 and not 9?</summary><div>
+<p>The rule <code>add_expr : add_expr MINUS mul_expr</code> is left-recursive, so a chain groups to the left: <code>(10 - 3) - 2</code>.</p></div></details>
+
+<details><summary>Why is <code>a &lt; b &lt; c</code> a syntax error?</summary><div>
+<p><code>cmp_expr : add_expr cmp_op add_expr</code> needs a plain <code>add_expr</code> on both sides. <code>a &lt; b</code> is a <code>cmp_expr</code>, not an <code>add_expr</code>, so it can't be the left side of another comparison. On purpose: <code>a &lt; b &lt; c</code> doesn't mean what a math reader would expect.</p></div></details>
+
+<details><summary>What do <code>$$</code>, <code>$1</code> and <code>@2</code> mean in Bison?</summary><div>
+<p><code>$1</code> is the value of the rule's first part (for us usually a node already built), <code>$$</code> is the value the rule produces, and <code>@2</code> is the location of the second part. So <code>{ $$ = node_binary(OP_ADD, $1, $3, POS(@2)); }</code> builds a <code>+</code> node from both sides and places it at the <code>+</code> token.</p></div></details>
+
+<details><summary>What does <code>%expect 0</code> do?</summary><div>
+<p>It tells Bison the grammar should have zero shift/reduce conflicts, so any conflict, i.e. any ambiguity, stops the build instead of being resolved silently.</p></div></details>
+
+<details><summary>How do recursion and mutual recursion work in your checker?</summary><div>
+<p>Two passes. Pass 1 adds every function's declared type to the globals before any body is checked. When pass 2 sees <code>is_even</code> calling <code>is_odd</code>, <code>is_odd</code> is already known, wherever it is in the file.</p></div></details>
+
+<details><summary>How is shadowing implemented?</summary><div>
+<p>A stack of bindings. A <code>let</code> or a parameter pushes its name, lookup searches from the top so the newest binding wins, and the binding is popped when its scope ends. The value of <code>let x = x * 10</code> is checked before the new <code>x</code> is pushed, so it reads the old <code>x</code>.</p></div></details>
+
+<details><summary>How do you detect that a lambda captures a variable?</summary><div>
+<p>When a <code>fun</code> begins, the checker saves the stack height in <code>fun_floor</code>. A name found below that height belongs to an enclosing function, so using it is reported as a capture. Globals are searched separately, so top-level functions and built-ins stay usable.</p></div></details>
+
+<details><summary>How do you avoid cascading type errors?</summary><div>
+<p>A failed expression gets the type <code>error</code>, and <code>compatible()</code> accepts <code>error</code> anywhere without a new message. And a call with a wrong argument count still gets the function's declared return type.</p></div></details>
+
+<details><summary>Why doesn't <code>let</code> produce any LLVM instruction?</summary><div>
+<p>LLVM IR is SSA: each value is assigned once and never changes, and Anka never changes a variable either. The value already lives in some slot, so the compiler records "this name means that slot" while generating the body.</p></div></details>
+
+<details><summary>How is a function passed as a value?</summary><div>
+<p>As a <code>ptr</code>, the function's address: <code>call i32 @anka.apply(ptr @print_int, i32 7)</code>. Calling it is <code>call i32 %f(i32 %x)</code>. The checker guarantees the parameter and return types match.</p></div></details>
+
+<details><summary>How does a compiled program print anything?</summary><div>
+<p>The IR declares <code>@print_int</code>, <code>runtime.c</code> defines <code>print_int</code> in C, and the linker connects the call to the C function by its name when clang builds both together.</p></div></details>
+
+<details><summary>How do you know your tests aren't just testing the compiler against itself?</summary><div>
+<p>Every expected output was worked out by hand from the spec before running <code>fplc</code>. And the mutation test (<code>add</code> changed to <code>sub</code>) makes tests fail, which shows the suite really checks results.</p></div></details>
+
+<div class="footer">Written 2026-12-08 for the student's own study. It describes the code as of that date; parts of sections 7 and 10 will change as recovery and the rest of codegen are added.</div>
+</section>
+
+</div>
+</main>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+    del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  var PFX = "fplc-walkthrough:";
+
+  /* theme */
+  var saved = store.get(PFX + "theme");
+  if (saved) root.dataset.theme = saved;
+  document.getElementById("theme-btn").addEventListener("click", function () {
+    var dark = root.dataset.theme ? root.dataset.theme === "dark"
+                                  : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    store.set(PFX + "theme", root.dataset.theme);
+  });
+
+  /* "read" marks */
+  var read = {};
+  try { read = JSON.parse(store.get(PFX + "read") || "{}"); } catch (e) { read = {}; }
+  function paint() {
+    document.querySelectorAll("#toc a").forEach(function (a) {
+      a.classList.toggle("read", !!read[a.getAttribute("href").slice(1)]);
+    });
+    document.querySelectorAll("button.mark").forEach(function (b) {
+      b.textContent = read[b.dataset.sec] ? "Read" : "Mark as read";
+    });
+  }
+  document.querySelectorAll("button.mark").forEach(function (b) {
+    b.addEventListener("click", function () {
+      read[b.dataset.sec] = !read[b.dataset.sec];
+      store.set(PFX + "read", JSON.stringify(read));
+      paint();
+    });
+  });
+  document.getElementById("reset-btn").addEventListener("click", function () {
+    read = {}; store.del(PFX + "read"); paint();
+  });
+  paint();
+
+  /* active section in the contents + progress bar + remember the scroll position */
+  var links = {};
+  document.querySelectorAll("#toc a").forEach(function (a) { links[a.getAttribute("href").slice(1)] = a; });
+  var sections = Array.prototype.slice.call(document.querySelectorAll("main section"));
+  var bar = document.getElementById("progress");
+  var ticking = false;
+  function onScroll() {
+    var y = window.scrollY, h = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.width = (h > 0 ? (y / h) * 100 : 0) + "%";
+    var current = sections[0].id;
+    sections.forEach(function (s) { if (s.getBoundingClientRect().top < window.innerHeight * 0.3) current = s.id; });
+    Object.keys(links).forEach(function (id) { links[id].classList.toggle("active", id === current); });
+    store.set(PFX + "scroll", String(y));
+    ticking = false;
+  }
+  window.addEventListener("scroll", function () { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } });
+  var pos = parseInt(store.get(PFX + "scroll") || "0", 10);
+  if (!location.hash && pos > 0) window.scrollTo(0, pos);
+  onScroll();
+})();
+</script>
+</body>
+</html>

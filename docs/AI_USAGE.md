@@ -24,6 +24,7 @@ Course policy: AI use must be acknowledged in every report, with **2–3 prompts
 | 2026-11-27 | Final | Redesigned the README with Mermaid diagrams, badges and note boxes; removed emojis repo-wide and wrote the no-emoji rule | P-22 | The AI itself had put emojis into the README, ROADMAP and PLAN status columns, and its text-art pipeline diagram overflowed the GitHub code box (the student's screenshot). The AI then replaced it with Mermaid diagrams (flowchart + timeline); the student found that too heavy and asked for something simpler, so it became a narrow vertical text diagram |
 | 2026-11-27 | Final | Brought back a Mermaid pipeline with a detailed box per compiler stage; asked four design questions, then drew the README banner (`docs/assets/anka-banner.svg`, a hand-written SVG) | P-23 | (1) The first detailed diagram wrapped every label at Mermaid's 200 px default and cut off the phase titles; found by rendering it in headless Chrome, fixed with `wrappingWidth` and shorter titles. (2) In the banner the AI gave the title gradient the same id (`title`) as the SVG's `<title>` element, so the word "Anka" did not render; found by rendering, fixed by renaming the gradient |
 | 2026-12-08 | Final | Status analysis (found: 11 days without work, nothing past the spec built, repo still public); re-planned to "all phases thin first"; wrote the walking skeleton: lexer v1.0 with columns, full Bison grammar, AST, checker, partial codegen, `runtime.c`, `run_tests.sh`, 12 tests with hand-computed outputs | P-24, P-25 | (1) The AI ran `git rm --cached` to drop `tokens.h`, against the rule that git index changes are the student's; the permission guard blocked it, and the AI deleted the file normally instead. (2) Two C comments in `lexer.l` contained `*/` in their text, which would have ended the comment early; caught when re-reading, reworded. (3) Its first `END` position was wrong (Flex skips `YY_USER_ACTION` on `<<EOF>>`); caught by its own `--tokens` run. (4) After its mutation test it restored the source with `mv`, and the old timestamp made `make` skip the rebuild, so the suite seemed to fail; found and fixed with `touch` |
+| 2026-12-08 | Final | Wrote a study walkthrough of the whole compiler (`docs/study/fplc-walkthrough.html`): glossary, one program traced through every stage, real code excerpts, shift/reduce trace, scope-stack pictures, practice questions; rewrote it once on request to be easier to follow, and checked its layout by rendering it in headless Chrome | P-26, P-27 | (1) The first version was too dense for a first read (the student's feedback); the rewrite added a glossary, "in plain words" boxes and worked step tables. (2) In the rewrite the AI forgot the shared padding on the callout boxes, so they rendered as plain text on a coloured band; caught in the screenshot, fixed in the CSS |
 
 ## Prompts (verbatim)
 
@@ -101,3 +102,9 @@ Course policy: AI use must be acknowledged in every report, with **2–3 prompts
 
 **P-25 (2026-12-08):**
 > yes let's start on the next step please
+
+**P-26 (2026-12-08):**
+> there is a lot of code that is written up until now, could you please walk me through everything in human understandable way so I can track each file and everything that's goind on, create the temp html file for this for me, ...
+
+**P-27 (2026-12-08):**
+> okay I really like the explanations and that you are showing the real code and each stage, but could you make that a bit more understandable, it's stil hard to understand what's going on, ...
