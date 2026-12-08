@@ -98,9 +98,9 @@ prog.fpl:3:14: error: condition of 'if': expected bool, found int
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Project 1: lexer for Anka v0.2 (C-like)                                 | Done, submitted and frozen in [`projects/project-1/`](projects/project-1/) |
 | Language specification, Anka v1.0                                       | Done, reviewed 2026-11-27                                                  |
-| Phase 1: lexer update, parser, AST, `--emit-ast`, syntax error recovery | Next                                                                       |
-| Phase 2: type checker                                                   | Planned                                                                    |
-| Phase 3: LLVM code generation, runtime, full test suite                 | Planned                                                                    |
+| Phase 1: lexer update, parser, AST, `--emit-ast`, syntax error recovery | In progress: all but recovery done; walking skeleton runs (2026-12-08)     |
+| Phase 2: type checker                                                   | In progress: all rules written, more tests needed                          |
+| Phase 3: LLVM code generation, runtime, full test suite                 | In progress: no `if`, `&&`/`\|\|`, `/`, `fun` yet                          |
 | Report, LLM experiment, demo                                            | Planned                                                                    |
 
 The schedule, the detailed checklist and the decisions log are in [`docs/PLAN.md`](docs/PLAN.md).
@@ -152,13 +152,14 @@ make clean            # deletes build/
 ```
 
 > [!NOTE]
-> **Right now** `fplc` is still the Project 1 token dumper: `./build/fplc --tokens prog.fpl` prints the token stream of a file. The commands below are the interface the finished compiler will have.
+> **Right now** every mode below works, but code generation does not yet handle `if`, `&&`, `||`, `/` or `fun`: it reports "not implemented yet" for them. Our `.ll` files carry no target triple, so `clang` warns that it is "overriding the module target triple"; `-Wno-override-module` silences only that warning.
 
 ```bash
 ./build/fplc prog.fpl --emit-ast              # print the AST
 ./build/fplc prog.fpl --check                 # parse and type check only
 ./build/fplc prog.fpl --emit-ll -o prog.ll    # generate LLVM IR
-clang prog.ll runtime.c -o prog && ./prog     # build and run the program
+./build/fplc prog.fpl --tokens                # the token stream (debugging)
+clang -Wno-override-module prog.ll runtime.c -o prog && ./prog   # build and run
 ./run_tests.sh                                # build everything and run every test
 ```
 
@@ -167,9 +168,9 @@ clang prog.ll runtime.c -o prog && ./prog     # build and run the program
 | Suite              | Location                         | How to run                             | What it checks                                                                      |
 | ------------------ | -------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------- |
 | Project 1 (frozen) | `projects/project-1/code/tests/` | `make -C projects/project-1/code test` | 8 files, 34 numbered lexer cases, each compared with a hand-checked expected output |
-| Valid programs     | `tests/valid/` _(coming)_        | `./run_tests.sh`                       | the program's output                                                                |
-| Error programs     | `tests/errors/` _(coming)_       | `./run_tests.sh`                       | the exact error messages                                                            |
-| Recovery           | `tests/recovery/` _(coming)_     | `./run_tests.sh`                       | several errors reported in one run, with no cascades                                |
+| Valid programs     | `tests/valid/`                   | `./run_tests.sh`                       | the program's output                                                                |
+| Error programs     | `tests/errors/`                  | `./run_tests.sh`                       | the exact error messages                                                            |
+| Recovery           | `tests/recovery/`                | `./run_tests.sh`                       | several errors reported in one run, with no cascades                                |
 
 Expected outputs are worked out by hand, never copied from the compiler itself. `run_tests.sh` also checks every generated `.ll` file with `opt -passes=verify`.
 
@@ -178,9 +179,11 @@ Expected outputs are worked out by hand, never copied from the compiler itself. 
 ```text
 .
 ├── README.md                 this file
-├── Makefile                  make · make tools · make hooks · make clean
-├── src/                      the compiler (lexer.l now; parser, type checker, code generator next)
-├── tests/                    valid/ · errors/ · recovery/ (coming)
+├── Makefile                  make · make test · make tools · make hooks · make clean
+├── src/                      the compiler: lexer.l, parser.y, ast, check, codegen, diag, main.c
+├── runtime.c                 print_int, print_bool (linked into every program)
+├── run_tests.sh              builds fplc and runs every test
+├── tests/                    valid/ · errors/ · recovery/
 ├── docs/
 │   ├── LANGUAGE.md           Anka v1.0 specification, the source of truth
 │   ├── PLAN.md               current plan, checklist, decisions, bugs found

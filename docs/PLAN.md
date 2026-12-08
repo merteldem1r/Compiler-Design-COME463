@@ -29,6 +29,17 @@ Interface fixed by the directive: `./fplc prog.fpl --emit-ast`, `./fplc prog.fpl
 | Dates | Work | Phase |
 |---|---|---|
 | Fri 11-27 | Done: analysis, toolchain, repo reorganized and P1 frozen, CI, spec v1.0 | — |
+| **Tue 12-08** | **Re-planned** (no work 11-28 to 12-07). Done today: walking skeleton + full lexer, parser, AST, checker, partial codegen, 12 tests | all |
+| Wed 12-09 | Panic-mode recovery, more syntax/recovery tests, more type-error tests | 1, 2 |
+| Thu 12-10 | Codegen: `if` (br + phi), `&&`/`\|\|`, `/` + div-by-zero, `fun` (lifting); valid tests, 30+ line program, `examples/` | 3 |
+| Fri 12-11 | `SPEC.md`, LLM experiment, BPE | report |
+| Sat 12-12 – Sun 12-13 | `REPORT.pdf`, README, package, dry run, **submit** | report |
+| Mon 12-14 | Slide, rehearse (mutation test) | demo |
+
+The original schedule, kept for the record:
+
+| Dates | Work | Phase |
+|---|---|---|
 | Sat 11-28 – Sun 11-29 | `docs/LANGUAGE.md` v1.0 (student review) → `SPEC.md` v1 · **walking skeleton**: `print_int(42)` through lexer → parser → AST → checker → `.ll` → clang → `42` | setup |
 | Mon 11-30 – Wed 12-02 | Lexer update (new tokens, columns), `parser.y`, AST, `--emit-ast`, panic-mode recovery, syntax-error + recovery tests | 1 |
 | Thu 12-03 – Sun 12-06 | Type checker + type-error and recovery tests | 2 |
@@ -49,35 +60,36 @@ Interface fixed by the directive: `./fplc prog.fpl --emit-ast`, `./fplc prog.fpl
 - [x] `docs/LANGUAGE.md` v1.0 **draft**: tokens, grammar (Bison-checked, 0 conflicts), precedence, type rules, semantics, CLI, messages, AST dump, 6 examples with hand-computed output, design decisions (2026-11-27)
 - [x] Student review of `docs/LANGUAGE.md` → **v1.0 final** (§12 review outcome) (2026-11-27)
 - [ ] `SPEC.md` v1 (≤ 2 pages, 5+ example programs), made from LANGUAGE.md. Keep v1 forever: it is the LLM experiment's baseline
-- [ ] Walking skeleton `print_int(42)` end to end
+- [x] Walking skeleton `print_int(42)` end to end: tokens, AST, `.ll` passes `opt -passes=verify`, clang links it with `runtime.c`, prints `42` (2026-12-08)
 
 ### Phase 1: parser + AST
-- [ ] Lexer: remove P1-only tokens (loops, assignment ops, float, string, `**`, `..`, braces/`;`, `%`) and the nested-comment depth counter; add `then`, `fun`, `print_int`/`print_bool` as built-in names; track **columns** (`yylloc`); diagnostics in the new format on stderr
-- [ ] `tokens.h` replaced by Bison's generated header
-- [ ] `src/parser.y` (Bison 3): grammar + precedence; `let…in` / `if…else` / `fun` extend as far right as possible
-- [ ] `src/ast.{c,h}`: AST node types, constructors, `free`, `--emit-ast` printer
+- [x] (2026-12-08) Lexer: remove P1-only tokens (loops, assignment ops, float, string, `**`, `..`, braces/`;`, `%`) and the nested-comment depth counter; add `then`, `fun`, `print_int`/`print_bool` as built-in names; track **columns** (`yylloc`); diagnostics in the new format on stderr
+- [x] `tokens.h` replaced by Bison's generated header (2026-12-08)
+- [x] (2026-12-08, 0 conflicts, `%expect 0`, custom error messages with `parse.lac full`) `src/parser.y` (Bison 3): grammar + precedence; `let…in` / `if…else` / `fun` extend as far right as possible
+- [x] `src/ast.{c,h}`: AST node types, constructors, `free`, `--emit-ast` printer (2026-12-08; matches §9 exactly; 0 leaks)
 - [ ] Panic-mode recovery with `error` rules, resynchronizing on `in`, `then`, `else`, `let`, `)`, EOF; reports several independent errors
-- [ ] Tests: ≥ 5 syntax errors in `tests/errors/`, recovery cases in `tests/recovery/`
+- [ ] Tests: ≥ 5 syntax errors in `tests/errors/` (4 so far: 1 lexical, 3 syntax), recovery cases in `tests/recovery/`
 
 ### Phase 2: type checker
-- [ ] Symbol table with nested scopes + shadowing
-- [ ] Two passes: collect every top-level signature first, then check bodies (mutual recursion)
-- [ ] All type rules; call arity and argument types; `if` condition is `bool` and both branches have the same type
-- [ ] Lambda capture detection: a `fun` body may use only its parameter, top-level functions and built-ins
-- [ ] Diagnostics: location + expected type + found type; internal `error` type that matches anything silently (no cascades)
-- [ ] Tests: ≥ 5 type errors, ≥ 3 recovery files in total (multiple errors, no cascades)
+- [x] Symbol table with nested scopes + shadowing (scope stack, 2026-12-08)
+- [x] Two passes: collect every top-level signature first, then check bodies (mutual recursion)
+- [x] (written 2026-12-08, needs more tests) All type rules; call arity and argument types; `if` condition is `bool` and both branches have the same type
+- [x] (`fun_floor`, 2026-12-08) Lambda capture detection: a `fun` body may use only its parameter, top-level functions and built-ins
+- [x] (2026-12-08) Diagnostics: location + expected type + found type; internal `error` type that matches anything silently (no cascades)
+- [ ] Tests: ≥ 5 type errors (4 so far), ≥ 3 recovery files in total (1 so far) (multiple errors, no cascades)
 
 ### Phase 3: LLVM code generation
-- [ ] `--emit-ll -o`: `add/sub/mul/sdiv/icmp`, `if` → `br` + `phi`, `let` → SSA values, calls, recursion
+- [ ] `--emit-ll -o`: `add/sub/mul/sdiv/icmp`, `if` → `br` + `phi`, `let` → SSA values, calls, recursion. **Done 2026-12-08:** literals, vars, `let`, unary, `+ - *`, comparisons, direct and indirect calls. **Left:** `if`, `/`
 - [ ] `&&` / `||` short-circuit (branches + `phi`, not `and`/`or`)
 - [ ] Function values as `ptr`; lambdas lifted to hidden top-level functions (possible because they cannot capture)
 - [ ] Division by zero: check before `sdiv`, call a runtime function that prints to stderr and exits nonzero. Also `INT_MIN / -1` (UB in LLVM, but our ints wrap)
-- [ ] `runtime.c`: `print_int`, `print_bool`, the div-by-zero handler
-- [ ] Decide what to do about clang's `-Woverride-module` warning (target triple)
-- [ ] `run_tests.sh`: builds, runs valid/errors/recovery, `opt -passes=verify` on every `.ll`, prints PASS/FAIL; truncation test (cut valid files at random points: never a crash)
+- [ ] `runtime.c`: `print_int`, `print_bool` (done 2026-12-08), the div-by-zero handler
+- [x] `-Woverride-module`: decided 2026-12-08, see the decisions log
+- [x] (2026-12-08, 12/12 PASS) `run_tests.sh`: builds, runs valid/errors/recovery, `opt -passes=verify` on every `.ll`, prints PASS/FAIL
+- [ ] Truncation test inside `run_tests.sh` (done by hand 2026-12-08: 9,693 runs, 0 crashes); the original item: truncation test (cut valid files at random points: never a crash)
 - [ ] ≥ 10 valid tests (precedence, shadowing, recursion, higher-order, `if` as expression), 1 runtime div-by-zero test, one 30+ line program
 - [ ] Expected outputs hand-computed (or from a reference interpreter), **never generated by `fplc` itself**
-- [ ] Check that the suite catches a mutation (`add` → `sub` in codegen) before the demo
+- [ ] Check that the suite catches a mutation (`add` → `sub` in codegen) before the demo (checked once 2026-12-08: 2 tests fail, good; repeat at the end)
 - [ ] `examples/`: `.ll` for 2–3 demo programs
 
 ### Report, LLM experiment, demo
@@ -93,6 +105,8 @@ Interface fixed by the directive: `./fplc prog.fpl --emit-ast`, `./fplc prog.fpl
 
 | Date | What failed | Why | Fix |
 |---|---|---|---|
+| 2026-12-08 | `--tokens` printed `END` at `2:33` for a 1-line file (line 2 has no column 33) | Flex does **not** run `YY_USER_ACTION` for `<<EOF>>` rules, so the END token kept the position of the newline before it. Every "unexpected end of file" error would have pointed at a wrong column | `set_eof_location()` in both `<<EOF>>` rules. Test `errors/syntax_eof` (expects `3:1`) |
+| 2026-12-08 | (AI's own test procedure) after the mutation test, the suite still failed 10/2 with the source restored | `mv` gave the restored `codegen.c` its old timestamp, older than the mutated `codegen.o`, so `make` did not rebuild | `touch` + rebuild. Lesson for the demo's mutation test: rebuild with `make clean` first |
 | 2026-11-27 | **Spec bug:** the directive-style program shape `{ fndef } expr` gave Bison **3 shift/reduce conflicts** (on `(` and `-`) | With C-style calls, after `fn f() -> int = g` the next token `(5)` or `-5` can continue the body (`g(5)`, `g - 5`) *or* start the main expression. Bison's default (shift) would silently glue them | Program = only `fn` definitions + required `fn main() -> int`. Same grammar → 0 conflicts (checked with Bison 3.8.2, `-Wcounterexamples`). LANGUAGE.md §11 decision 3 |
 
 ## Open questions
@@ -117,4 +131,10 @@ Interface fixed by the directive: `./fplc prog.fpl --emit-ast`, `./fplc prog.fpl
 | 2026-11-27 | CI on GitHub Actions, Ubuntu 24.04, gcc + clang with `-Werror` | Linux + gcc is the grading environment; apt's LLVM 18 also checks that our IR isn't tied to LLVM 23 |
 | 2026-11-27 | **Spec v1.0 review:** `main`'s result ignored (exit 0); `print_int`/`print_bool` return 0; `fun` takes any number of parameters; optional `let x: int`; one non-associative comparison level; integer literals > 2147483647 are lexical errors; runtime error `file:line:col: runtime error: division by zero`, exit 1; extra modes `--check` + `--tokens`; indented-tree AST dump | Student's answers to the §12 checklist (LANGUAGE.md §12) |
 | 2026-11-27 | **Remove `%` and nested comments; keep `!`** | Student's choice: a smaller lexer, grammar and codegen. Remainder becomes a helper `rem(a, b) = a - a / b * b`. Whether the LLM keeps writing `%` is something to watch in the experiment |
+| 2026-12-08 | **Build all three phases thin first**, then fill them in (instead of finishing Phase 1 first) | 11 days were lost; partial credit is per phase and Phase 3 weighs most, so an end-to-end compiler early is the safer bet. The full grammar was written at once because it was already designed and conflict-checked |
+| 2026-12-08 | Generated names all contain a dot (`%t.1`, `L.entry`, `@anka.f`); parameters keep their own name (`%x`) | Anka identifiers cannot contain `.`, so compiler names never clash with user names. The `anka.` prefix also keeps a user `fn printf` from clashing with C. C's `@main` calls `@anka.main` and returns 0 (§5.5) |
+| 2026-12-08 | No target triple in the `.ll`; link with `clang -Wno-override-module` | Without a triple the IR is the same on macOS and Linux. Tested: clang warns even when the triple is missing, and the flag silences only that warning |
+| 2026-12-08 | Every `i1` parameter is `zeroext`, in definitions, declarations and calls | C passes `bool` widened with zeros; `print_bool` is C. Using it everywhere keeps direct and indirect calls (through `ptr`) consistent |
+| 2026-12-08 | A bad integer literal is reported, then passed on as `INT_LIT 0` (LANGUAGE.md §2.6 updated first) | Skipping it would add a second, misleading syntax error |
+| 2026-12-08 | Syntax messages drop operators from the "expected" list (fall back to the full list if nothing else is left); an expected integer means "expected an expression" | Gives the §8.2 wording `unexpected 'else', expected 'then'` instead of a list of 12 operators |
 | 2026-11-27 | Verify IR with `opt -passes=verify -disable-output` | LLVM 23 rejects the directive's `opt -verify` (old pass-manager syntax). Same check, new spelling |

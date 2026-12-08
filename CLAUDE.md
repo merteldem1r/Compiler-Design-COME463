@@ -21,11 +21,14 @@ The root mirrors the final-project deliverable (`README.md`, `SPEC.md`, `src/`, 
 ```
 CLAUDE.md                    this file: orientation only
 README.md                    human-facing intro; becomes the deliverable README (author, path, LLVM version, build/run)
-Makefile                     make · make tools · make hooks · make clean (grows each phase)
+Makefile                     make · make test · make tools · make hooks · make clean
 .githooks/commit-msg         commit-message check (type prefix, ≤ 72 chars, imperative); enable with `make hooks`
 .github/workflows/ci.yml     CI on push/PR: commit messages, gcc + clang -Werror build, P1 tests, run_tests.sh
-src/                         the compiler: lexer.l now; parser.y, ast, check, codegen, main.c to come
-tests/                       (to come) valid/ errors/ recovery/: X.fpl + X.expected
+src/                         the compiler: lexer.l, parser.y, ast.{c,h}, check.{c,h}, codegen.{c,h},
+                             diag.{c,h} (error_at: the one diagnostic printer), main.c (CLI)
+runtime.c                    print_int, print_bool; linked into every compiled program
+run_tests.sh                 builds fplc, runs tests/, verifies every .ll with opt, PASS/FAIL
+tests/                       valid/ errors/ recovery/: X.fpl + hand-computed X.expected
 .claude/
   rules/                     binding rules, loaded automatically (see index below)
   skills/wrap-up/            /wrap-up: end-of-session handoff

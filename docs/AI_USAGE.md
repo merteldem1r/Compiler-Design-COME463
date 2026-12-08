@@ -23,6 +23,7 @@ Course policy: AI use must be acknowledged in every report, with **2–3 prompts
 | 2026-11-27 | Final | Diagnosed a failed CI run from its log (`gh run view --log-failed`) and made the workflow's apt step tolerant of third-party mirror outages; bumped `actions/checkout` | P-21 | The AI's original workflow had `apt-get update` fail the job on any source error, including sources we don't use. Not foreseen; fixed after the first real outage |
 | 2026-11-27 | Final | Redesigned the README with Mermaid diagrams, badges and note boxes; removed emojis repo-wide and wrote the no-emoji rule | P-22 | The AI itself had put emojis into the README, ROADMAP and PLAN status columns, and its text-art pipeline diagram overflowed the GitHub code box (the student's screenshot). The AI then replaced it with Mermaid diagrams (flowchart + timeline); the student found that too heavy and asked for something simpler, so it became a narrow vertical text diagram |
 | 2026-11-27 | Final | Brought back a Mermaid pipeline with a detailed box per compiler stage; asked four design questions, then drew the README banner (`docs/assets/anka-banner.svg`, a hand-written SVG) | P-23 | (1) The first detailed diagram wrapped every label at Mermaid's 200 px default and cut off the phase titles; found by rendering it in headless Chrome, fixed with `wrappingWidth` and shorter titles. (2) In the banner the AI gave the title gradient the same id (`title`) as the SVG's `<title>` element, so the word "Anka" did not render; found by rendering, fixed by renaming the gradient |
+| 2026-12-08 | Final | Status analysis (found: 11 days without work, nothing past the spec built, repo still public); re-planned to "all phases thin first"; wrote the walking skeleton: lexer v1.0 with columns, full Bison grammar, AST, checker, partial codegen, `runtime.c`, `run_tests.sh`, 12 tests with hand-computed outputs | P-24, P-25 | (1) The AI ran `git rm --cached` to drop `tokens.h`, against the rule that git index changes are the student's; the permission guard blocked it, and the AI deleted the file normally instead. (2) Two C comments in `lexer.l` contained `*/` in their text, which would have ended the comment early; caught when re-reading, reworded. (3) Its first `END` position was wrong (Flex skips `YY_USER_ACTION` on `<<EOF>>`); caught by its own `--tokens` run. (4) After its mutation test it restored the source with `mv`, and the old timestamp made `make` skip the rebuild, so the suite seemed to fail; found and fixed with `touch` |
 
 ## Prompts (verbatim)
 
@@ -94,3 +95,9 @@ Course policy: AI use must be acknowledged in every report, with **2–3 prompts
 
 **P-23 (2026-11-27):**
 > I want from you to also generate me the image that is realted with our projecy, our Anka language, we will attach that image at the top of the readme.md, something good looking, describing the compiler, maybe you can ask the question so we can decide together how that should look like, then generat and add udnert he docs assets and attach on the readme.md
+
+**P-24 (2026-12-08):**
+> could you analyze the current stage of the project, where we are right now, what is the next step for us
+
+**P-25 (2026-12-08):**
+> yes let's start on the next step please

@@ -94,6 +94,8 @@ The lexer **reports, skips, and continues**. Every error uses the diagnostic for
 | Too large | `3000000000` | `integer literal '3000000000' is too large (max 2147483647)` |
 | Unterminated comment | `/* …` EOF | `unterminated comment` (at the opening `/*`) |
 
+A bad integer literal (leading zeros, too large) is reported once and then still passed to the parser as the integer `0`, so `let x = 007 in x` gives **one** diagnostic, not a second "expected an expression" syntax error. The program is rejected all the same.
+
 ### 2.7 What changed since v0.2 (Project 1)
 | Removed (forbidden by the final project: no mutation, no loops, int/bool only) | Added |
 |---|---|
