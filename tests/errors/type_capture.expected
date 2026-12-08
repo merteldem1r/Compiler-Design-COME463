@@ -1,0 +1,1 @@
+type_capture.fpl:4:29: error: anonymous function cannot capture 'k' (bound at 3:15); pass it as a parameter instead

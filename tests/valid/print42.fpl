@@ -1,0 +1,2 @@
+// Cases: the walking skeleton. The smallest program: main calls a built-in with a literal.
+fn main() -> int = print_int(42)

@@ -1,0 +1,1 @@
+type_arity.fpl:4:20: error: 'f' expects 1 argument, found 2 (Anka has no partial application)

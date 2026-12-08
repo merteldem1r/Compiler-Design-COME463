@@ -1,0 +1,2 @@
+// Cases: comparisons do not chain (§3.2, level 4): 1 < 2 < 3 is a syntax error at the second '<'.
+fn main() -> int = print_bool(1 < 2 < 3)

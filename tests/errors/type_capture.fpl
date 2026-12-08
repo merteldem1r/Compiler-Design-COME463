@@ -1,0 +1,5 @@
+// Cases: an anonymous function may not capture a parameter of the enclosing fn (§5.3).
+fn apply(f: int -> int, x: int) -> int = f(x)
+fn add_to_all(k: int) -> int =
+  apply(fun (x: int) -> x + k, 1)
+fn main() -> int = add_to_all(1)

@@ -1,50 +1,73 @@
-/* lexer.l: Flex lexer for Anka (spec: docs/LANGUAGE.md §2).
+/* lexer.l: Flex lexer for Anka v1.0 (spec: docs/LANGUAGE.md §2).
  *
  * How Flex picks a rule (lecture 2, "Ambiguity"):
  *   1. maximal munch: the rule that matches the LONGEST text wins
  *   2. rule priority: on a tie in length, the rule listed FIRST wins
  * That is why the keywords come before IDENT, and the catch-all "." is last.
+ *
+ * Changes since Project 1: token codes now come from Bison's parser.tab.h; every token
+ * gets a line AND a column (yylloc); errors use the "file:line:col: error:" format on
+ * stderr; loops, assignment, floats, strings, %, braces and nested comments are gone.
  */
 
 %option noyywrap nounput noinput yylineno
 
 %{
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <ctype.h>
-#include "tokens.h"
+#include "ast.h"
+#include "diag.h"
+#include "parser.tab.h"
 
-int lex_errors = 0;             /* read by main.c to choose the exit status */
+/* ---- positions ----
+ * yylineno (from %option yylineno) is the current line; we count the column ourselves.
+ * YY_USER_ACTION is a hook that Flex runs before EVERY rule's action, so each token's
+ * start position is stored in yylloc before the parser sees the token. */
+static int column = 1;                  /* column of the next character to be read */
 
-static int comment_depth = 0;       /* how many open comments we are inside */
-static int comment_start_line = 0;  /* line of the outermost open comment */
-
-/* Print one error line in the format of docs/LANGUAGE.md §2.8 and count it. */
-static void lex_error(int line, const char *what, const char *text)
+static void set_location(void)
 {
-    printf("LINE %d: %-12s %s '%s'\n", line, "ERROR", what, text);
-    lex_errors++;
-}
-
-/* A string token may contain any escape (\\. in its regex); only
- * \n \t \" \\ are legal. Report each bad one; the string is still returned. */
-static void check_escapes(const char *s, int line)
-{
-    for (int i = 1; s[i] != '\0'; i++) {
-        if (s[i] == '\\') {
-            char c = s[i + 1];
-            if (c != 'n' && c != 't' && c != '"' && c != '\\') {
-                char bad[3] = { '\\', c, '\0' };
-                lex_error(line, "invalid escape", bad);
-            }
-            i++;                /* skip the escaped character */
+    yylloc.first_line = yylineno;       /* yylineno already counts newlines inside yytext, */
+    yylloc.first_column = column;       /* but only whitespace and comments contain one    */
+    for (const char *p = yytext; *p != '\0'; p++) {
+        if (*p == '\n') {
+            column = 1;                 /* a new line starts at column 1 */
+        } else {
+            column++;                   /* one byte = one column, a tab too (§2.1) */
         }
     }
+    yylloc.last_line = yylineno;
+    yylloc.last_column = column - 1;
+}
+#define YY_USER_ACTION set_location();
+
+/* Flex does NOT run YY_USER_ACTION for <<EOF>> rules, so without this the end-of-file
+ * token would keep the position of the token before it (bug found on 2026-12-08:
+ * END was reported at 2:33 instead of 2:1). */
+static void set_eof_location(void)
+{
+    yylloc.first_line = yylloc.last_line = yylineno;
+    yylloc.first_column = yylloc.last_column = column;
+}
+
+static int comment_line, comment_col;   /* where the open block comment started */
+
+/* An integer literal: at most 2147483647 (§2.4). Up to 10 digits fit in a long long. */
+static int int_value(const char *text)
+{
+    if (strlen(text) > 10 || strtoll(text, NULL, 10) > 2147483647LL) {
+        error_at(yylloc.first_line, yylloc.first_column,
+                 "integer literal '%s' is too large (max 2147483647)", text);
+        return 0;
+    }
+    return (int)strtoll(text, NULL, 10);
 }
 %}
 
 DIGIT       [0-9]
 LETTER      [a-zA-Z_]
-EXPONENT    [eE][+-]?{DIGIT}+
 
     /* COMMENT: inside a block comment. %x = exclusive: only <COMMENT> rules run. */
 %x COMMENT
@@ -52,72 +75,57 @@ EXPONENT    [eE][+-]?{DIGIT}+
 %%
 
     /* ---- whitespace and comments ---- */
-[ \t\r\n]+              { /* skip; yylineno counts the \n for us */ }
+[ \t\r\n]+              { /* skip; set_location() and yylineno follow the newlines */ }
 "//"[^\n]*              { /* line comment: skip to the end of the line */ }
 
-"/*"                    { comment_depth = 1;
-                          comment_start_line = yylineno;
+"/*"                    { comment_line = yylloc.first_line;
+                          comment_col = yylloc.first_column;
                           BEGIN(COMMENT); }
-<COMMENT>"/*"           { comment_depth++;      /* comments nest */ }
-<COMMENT>"*/"           { comment_depth--;
-                          if (comment_depth == 0) BEGIN(INITIAL); }
-<COMMENT>[^/*\n]+       { /* comment text: skip */ }
+<COMMENT>"*/"           { BEGIN(INITIAL);     /* no nesting: the FIRST star-slash ends it */ }
+<COMMENT>[^*\n]+        { /* comment text, any bytes (non-ASCII is fine here): skip */ }
+<COMMENT>"*"            { /* a lone star; a star followed by a slash is the longer match above */ }
 <COMMENT>\n             { /* skip; yylineno still counts it */ }
-<COMMENT>.              { /* a lone '/' or '*' inside a comment */ }
-<COMMENT><<EOF>>        { lex_error(comment_start_line, "unterminated comment", "/*");
+<COMMENT><<EOF>>        { set_eof_location();
+                          error_at(comment_line, comment_col, "unterminated comment");
                           BEGIN(INITIAL);
                           return END; }
 
-    /* ---- keywords: BEFORE IDENT, so "if" is IF and not IDENT ---- */
+    /* ---- keywords (11): BEFORE IDENT, so "then" is THEN and not IDENT ---- */
 "fn"                    { return FN; }
+"fun"                   { return FUN; }
 "let"                   { return LET; }
-"if"                    { return IF; }
-"else"                  { return ELSE; }
-"while"                 { return WHILE; }
-"for"                   { return FOR; }
 "in"                    { return IN; }
-"return"                { return RETURN; }
-"break"                 { return BREAK; }
-"continue"              { return CONTINUE; }
-"print"                 { return PRINT; }
+"if"                    { return IF; }
+"then"                  { return THEN; }
+"else"                  { return ELSE; }
 "int"                   { return TYPE_INT; }
-"float"                 { return TYPE_FLOAT; }
 "bool"                  { return TYPE_BOOL; }
 "true"                  { return TRUE; }
 "false"                 { return FALSE; }
 
-    /* ---- identifiers: "ifx" is 3 chars, the keyword "if" only 2, so munch picks IDENT ---- */
-{LETTER}({LETTER}|{DIGIT})*     { return IDENT; }
+    /* ---- identifiers: "iffy" is 4 chars, the keyword "if" only 2, so munch picks IDENT.
+       print_int and print_bool are ordinary identifiers (built-in names, §2.3). ---- */
+{LETTER}({LETTER}|{DIGIT})*     { yylval.sval = strdup(yytext);   /* the parser keeps it */
+                                  if (yylval.sval == NULL) {
+                                      fprintf(stderr, "fplc: out of memory\n");
+                                      exit(1);
+                                  }
+                                  return IDENT; }
 
-    /* ---- numbers ---- */
-    /* Float: digits on BOTH sides of '.', or an exponent. Rejects "1." and ".5",
-       so "0..5" can only be INT DOTDOT INT. Leading zeros are allowed: "007.5". */
-{DIGIT}+"."{DIGIT}+{EXPONENT}?  { return FLOAT_LIT; }
-{DIGIT}+{EXPONENT}              { return FLOAT_LIT; }
-    /* Int: "0" alone, or no leading zero. */
-0|[1-9]{DIGIT}*                 { return INT_LIT; }
-    /* "007": longer than INT's "0", so munch picks this error rule. */
-0{DIGIT}+                       { lex_error(yylineno, "integer with leading zeros", yytext); }
+    /* ---- integers: "0" alone, or no leading zero ---- */
+0|[1-9]{DIGIT}*         { yylval.ival = int_value(yytext); return INT_LIT; }
+    /* "007" is longer than INT's "0", so munch picks this error rule. The literal is still
+       returned (as 0), so the parser does not report a second error (§2.6). */
+0{DIGIT}+               { error_at(yylloc.first_line, yylloc.first_column,
+                                   "integer literal '%s' has leading zeros", yytext);
+                          yylval.ival = 0;
+                          return INT_LIT; }
 
-    /* ---- strings: no \r or \n inside (so \r\n files work); \\[^\r\n] accepts any escape, checked in C ---- */
-\"([^"\\\r\n]|\\[^\r\n])*\"       { check_escapes(yytext, yylineno);
-                                  return STRING_LIT; }
-    /* Same without the closing quote: stops before the line end, so the next line lexes normally.
-       The optional \\? takes a lone '\' right before the line end, so it is not a second error. */
-\"([^"\\\r\n]|\\[^\r\n])*\\?      { lex_error(yylineno, "unterminated string", yytext); }
-
-    /* ---- operators: munch makes "==" one EQ, never two ASSIGNs ---- */
+    /* ---- operators: munch makes "==" one EQ (never two EQUALS) and "->" one ARROW ---- */
 "+"                     { return PLUS; }
 "-"                     { return MINUS; }
 "*"                     { return STAR; }
 "/"                     { return SLASH; }
-"%"                     { return PERCENT; }
-"**"                    { return POW; }
-"="                     { return ASSIGN; }
-"+="                    { return PLUS_ASSIGN; }
-"-="                    { return MINUS_ASSIGN; }
-"*="                    { return STAR_ASSIGN; }
-"/="                    { return SLASH_ASSIGN; }
 "=="                    { return EQ; }
 "!="                    { return NEQ; }
 "<"                     { return LT; }
@@ -128,27 +136,24 @@ EXPONENT    [eE][+-]?{DIGIT}+
 "||"                    { return OR; }
 "!"                     { return NOT; }
 "->"                    { return ARROW; }
-".."                    { return DOTDOT; }
+"="                     { return EQUALS; }
 
     /* ---- punctuation ---- */
 "("                     { return LPAREN; }
 ")"                     { return RPAREN; }
-"{"                     { return LBRACE; }
-"}"                     { return RBRACE; }
-";"                     { return SEMI; }
 ","                     { return COMMA; }
 ":"                     { return COLON; }
 
-<<EOF>>                 { return END; }
+<<EOF>>                 { set_eof_location(); return END; }
 
     /* ---- catch-all, LAST: any other single byte is an error; skip it and go on ---- */
 .                       { unsigned char c = (unsigned char)yytext[0];
                           if (c >= 128 || !isprint(c)) {     /* not printable ASCII */
-                              char hex[5];
-                              snprintf(hex, sizeof hex, "\\x%02X", c);
-                              lex_error(yylineno, "unexpected byte", hex);
+                              error_at(yylloc.first_line, yylloc.first_column,
+                                       "unexpected byte '\\x%02X'", c);
                           } else {
-                              lex_error(yylineno, "unexpected character", yytext);
+                              error_at(yylloc.first_line, yylloc.first_column,
+                                       "unexpected character '%c'", c);
                           } }
 
 %%

@@ -1,0 +1,4 @@
+// Cases: an operand of the wrong type (§8.2 "Operator"). x + true still has type int,
+// so f's return type is not reported as a second error.
+fn f(x: int) -> int = x + true
+fn main() -> int = f(1)

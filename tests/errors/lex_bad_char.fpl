@@ -1,0 +1,2 @@
+// Cases: an unknown character is a lexical error (§2.6); it is skipped, so no syntax error follows.
+fn main() -> int = @print_int(42)

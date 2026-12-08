@@ -1,0 +1,3 @@
+three_type_errors.fpl:2:27: error: right operand of '+': expected int, found bool
+three_type_errors.fpl:5:31: error: anonymous function cannot capture 'y' (bound at 4:7); pass it as a parameter instead
+three_type_errors.fpl:6:3: error: 'f' expects 1 argument, found 2 (Anka has no partial application)

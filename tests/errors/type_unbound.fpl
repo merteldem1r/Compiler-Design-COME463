@@ -1,0 +1,4 @@
+// Cases: a let variable is visible only in its own body (§5.2), so y is unbound in main's last line.
+fn main() -> int =
+  let _ = (let y = 1 in y) in
+  print_int(y)

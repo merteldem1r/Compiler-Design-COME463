@@ -1,0 +1,18 @@
+// Cases: a 2-parameter function, a call to a function defined further down (pass 1
+// collects all signatures), a function value as an argument, a built-in as a value,
+// a function returning a function, f()(x), print_bool with comparisons, '!', bool '!='.
+fn add(a: int, b: int) -> int = a + b
+fn apply(f: int -> int, x: int) -> int = f(x)
+fn double(x: int) -> int = twice_plus(x, 0)
+fn twice_plus(x: int, y: int) -> int = add(x, x) + y
+fn get_double() -> int -> int = double
+
+fn main() -> int =
+  let _ = print_int(add(40, 2)) in             // 42
+  let _ = apply(print_int, 7) in               // print_int as a value: 7
+  let _ = print_int(apply(double, 21)) in      // add(21, 21) + 0 = 42
+  let _ = print_int(get_double()(5)) in        // double(5) = 10
+  let _ = print_bool(add(1, 2) == 3) in        // true
+  let _ = print_bool(!(5 < 3)) in              // !false = true
+  let _ = print_bool(true != false) in         // true
+  print_bool(add(1, 1) >= 3)                   // 2 >= 3: false

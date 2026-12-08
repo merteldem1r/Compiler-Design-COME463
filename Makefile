@@ -1,11 +1,9 @@
 # Makefile for fplc, the Anka compiler (final project, projects/final-project/directives/).
 #   make          build build/fplc
+#   make test     build, then run every test (./run_tests.sh)
 #   make tools    print the tool versions (README.md must state the LLVM version)
 #   make hooks    use the repo's git hooks in .githooks/ (once per clone)
 #   make clean    delete build/
-# Grows phase by phase: parser.y + ast.c (Phase 1), check.c (Phase 2), codegen.c +
-# runtime.c + run_tests.sh (Phase 3). Until the walking skeleton replaces main.c,
-# fplc is still the Project 1 token dumper (fplc --tokens file).
 # Generated files and binaries live in build/ and are never committed.
 
 CC     ?= cc
@@ -23,24 +21,42 @@ BISON  = $(firstword $(wildcard $(BREW)/bison/bin/bison) bison)
 CLANG  = $(firstword $(wildcard $(BREW)/llvm/bin/clang) clang)
 OPT    = $(firstword $(wildcard $(BREW)/llvm/bin/opt) opt)
 
+# The compiler's C files (hand-written), and the two generated ones.
+SRCS    = main.c ast.c check.c codegen.c diag.c
+OBJS    = $(SRCS:%.c=$(BUILD)/%.o) $(BUILD)/parser.tab.o $(BUILD)/lex.yy.o
+HEADERS = src/ast.h src/check.h src/codegen.h src/diag.h $(BUILD)/parser.tab.h
+
 all: $(BUILD)/fplc
 
 $(BUILD):
 	mkdir -p $(BUILD)
 
+# Bison turns parser.y into a C parser (parser.tab.c) and a header with the token codes
+# (parser.tab.h), which the lexer and main.c include. -Wall shows every Bison warning;
+# a grammar conflict stops the build because parser.y says %expect 0.
+$(BUILD)/parser.tab.c $(BUILD)/parser.tab.h: src/parser.y | $(BUILD)
+	$(BISON) -Wall -d -o $(BUILD)/parser.tab.c src/parser.y
+
 # Flex turns lexer.l into a C scanner. Its generated code compares a signed and an
 # unsigned int (-Wsign-compare, P1 bug #1); we silence only that, only for this file.
-$(BUILD)/lex.yy.c: src/lexer.l src/tokens.h | $(BUILD)
+$(BUILD)/lex.yy.c: src/lexer.l | $(BUILD)
 	$(FLEX) -o $@ src/lexer.l
 
-$(BUILD)/lex.yy.o: $(BUILD)/lex.yy.c src/tokens.h
-	$(CC) $(CFLAGS) -Wno-sign-compare -Isrc -c -o $@ $(BUILD)/lex.yy.c
+$(BUILD)/lex.yy.o: $(BUILD)/lex.yy.c $(HEADERS)
+	$(CC) $(CFLAGS) -Wno-sign-compare -Isrc -I$(BUILD) -c -o $@ $(BUILD)/lex.yy.c
 
-$(BUILD)/main.o: src/main.c src/tokens.h | $(BUILD)
-	$(CC) $(CFLAGS) -Isrc -c -o $@ src/main.c
+$(BUILD)/parser.tab.o: $(BUILD)/parser.tab.c $(HEADERS)
+	$(CC) $(CFLAGS) -Isrc -I$(BUILD) -c -o $@ $(BUILD)/parser.tab.c
 
-$(BUILD)/fplc: $(BUILD)/lex.yy.o $(BUILD)/main.o
-	$(CC) -o $@ $(BUILD)/lex.yy.o $(BUILD)/main.o
+# Every hand-written .c file: build/X.o from src/X.c
+$(BUILD)/%.o: src/%.c $(HEADERS) | $(BUILD)
+	$(CC) $(CFLAGS) -Isrc -I$(BUILD) -c -o $@ $<
+
+$(BUILD)/fplc: $(OBJS)
+	$(CC) -o $@ $(OBJS)
+
+test: $(BUILD)/fplc
+	./run_tests.sh
 
 tools:
 	@$(FLEX) --version
@@ -57,4 +73,4 @@ hooks:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all tools hooks clean
+.PHONY: all test tools hooks clean

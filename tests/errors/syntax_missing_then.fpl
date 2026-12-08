@@ -1,0 +1,2 @@
+// Cases: 'if' without 'then' (the §8.2 example message); operators are left out of "expected".
+fn main() -> int = print_int(if true else 1)

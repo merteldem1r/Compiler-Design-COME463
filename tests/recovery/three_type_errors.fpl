@@ -1,0 +1,6 @@
+// Cases: the §8.2 example, three independent type errors in one run, no cascades.
+fn f(x: int) -> int = x + true
+fn main() -> int =
+  let y = 1 in
+  let g = fun (z: int) -> z + y in
+  f(1, 2)

@@ -1,0 +1,4 @@
+// Cases: too many arguments (§8.2 "Call"). The call's type is still known (int),
+// so main's body is not reported a second time.
+fn f(x: int) -> int = x
+fn main() -> int = f(1, 2)

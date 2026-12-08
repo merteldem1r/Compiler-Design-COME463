@@ -1,0 +1,2 @@
+// Cases: the file ends inside an expression; the error points at the end of file (line 3, col 1).
+fn main() -> int = print_int(1 +
