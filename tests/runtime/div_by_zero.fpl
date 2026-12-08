@@ -1,0 +1,5 @@
+// Cases: division by zero at run time (spec §6): the message points at the '/',
+// goes to stderr, and the exit status is 1. The first print runs before the error.
+fn main() -> int =
+  let _ = print_int(1) in
+  print_int(10 / (5 - 5))

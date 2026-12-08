@@ -1,0 +1,12 @@
+// Cases: && and || skip their right side when the left side decides (spec §6).
+// loud() prints 99 whenever it runs; a guarded division by zero never happens.
+fn loud(b: bool) -> bool = let _ = print_int(99) in b
+fn big_ratio(a: int, b: int) -> bool = b != 0 && a / b > 10
+
+fn main() -> int =
+  let _ = print_bool(false && loud(true)) in   // loud not called: false
+  let _ = print_bool(true || loud(false)) in   // loud not called: true
+  let _ = print_bool(true && loud(false)) in   // loud runs (99), then false
+  let _ = print_bool(false || loud(true)) in   // loud runs (99), then true
+  let _ = print_bool(big_ratio(100, 0)) in     // false: 100 / 0 is never computed
+  print_bool(big_ratio(100, 5))                // 100 / 5 = 20 > 10: true

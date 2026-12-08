@@ -1,0 +1,15 @@
+// Cases: if as an expression (also as an argument and nested in an else), recursion
+// (fact, fib), mutual recursion (is_even <-> is_odd, spec example 2).
+fn fact(n: int) -> int = if n <= 1 then 1 else n * fact(n - 1)
+fn fib(n: int) -> int = if n < 2 then n else fib(n - 1) + fib(n - 2)
+fn is_even(n: int) -> bool = if n == 0 then true else is_odd(n - 1)
+fn is_odd(n: int) -> bool = if n == 0 then false else is_even(n - 1)
+fn sign(x: int) -> int = if x < 0 then -1 else if x == 0 then 0 else 1
+
+fn main() -> int =
+  let _ = print_int(fact(5)) in                                   // 120
+  let _ = print_int(fib(10)) in                                   // 55
+  let _ = print_bool(is_even(10)) in                              // true
+  let _ = print_bool(is_odd(7)) in                                // true
+  let _ = print_int(sign(-5) + sign(0) * 10 + sign(9) * 100) in   // -1 + 0 + 100 = 99
+  print_int(if fact(3) > 5 then 1 else 2)                         // 6 > 5: 1

@@ -6,6 +6,7 @@
 #                         runtime.c, run; stdout must equal X.expected, exit status 0
 #   tests/errors/X.fpl    fplc --check must fail (exit 1); stderr must equal X.expected
 #   tests/recovery/X.fpl  the same, with several diagnostics in one run
+#   tests/runtime/X.fpl   compiles and runs, then must exit 1 with X.expected on stderr
 #
 # Error tests run from inside their folder, so diagnostics start with "X.fpl:" and the
 # expected files do not depend on where the repo is.
@@ -55,6 +56,35 @@ for src in tests/valid/*.fpl; do
         bad "$src" "the program exited with status $status"
     elif ! diff -u "${src%.fpl}.expected" "$OUT/$name.out" > "$OUT/$name.diff"; then
         bad "$src" "wrong output (- expected, + actual):"; cat "$OUT/$name.diff"
+    else
+        ok "$src"
+    fi
+done
+
+# ---- runtime errors: compile and run fine, then the program must stop with exit status 1
+#      and exactly the expected message on stderr (e.g. division by zero, spec §6).
+#      Compiled from inside the folder, so the message starts with "X.fpl:". ----
+for src in tests/runtime/*.fpl; do
+    dir=$(dirname "$src")
+    file=$(basename "$src")
+    name="runtime_${file%.fpl}"
+    ll="$OUT/$name.ll"
+    exe="$OUT/$name"
+    if ! (cd "$dir" && "$FPLC" "$file" --emit-ll -o "$ll") 2> "$OUT/$name.err"; then
+        bad "$src" "fplc reported errors:"; cat "$OUT/$name.err"; continue
+    fi
+    if ! "$OPT" -passes=verify -disable-output "$ll" 2> "$OUT/$name.err"; then
+        bad "$src" "invalid LLVM IR:"; cat "$OUT/$name.err"; continue
+    fi
+    if ! "$CLANG" -Wno-override-module "$ll" runtime.c -o "$exe" 2> "$OUT/$name.err"; then
+        bad "$src" "clang failed:"; cat "$OUT/$name.err"; continue
+    fi
+    "$exe" > /dev/null 2> "$OUT/$name.stderr"
+    status=$?
+    if [ $status -ne 1 ]; then
+        bad "$src" "expected exit status 1, got $status"
+    elif ! diff -u "${src%.fpl}.expected" "$OUT/$name.stderr" > "$OUT/$name.diff"; then
+        bad "$src" "wrong runtime error (- expected, + actual):"; cat "$OUT/$name.diff"
     else
         ok "$src"
     fi
