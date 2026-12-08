@@ -1,0 +1,8 @@
+// Cases: a lexical error and two syntax errors in one run. '@' is skipped with no
+// follow-up error; the 'if' without 'then' recovers at 'else'; 'f(1, )' recovers at ')'.
+// The type error on line 6 (x + true) is NOT reported: after a syntax error the type
+// checker does not run (§7).
+fn f(x: int) -> int = x *@ 2
+fn g(b: bool) -> int = if b 1 else 0
+fn h(x: int) -> int = x + true
+fn main() -> int = print_int(f(1, ) + g(true))

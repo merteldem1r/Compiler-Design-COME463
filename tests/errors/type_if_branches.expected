@@ -1,0 +1,1 @@
+type_if_branches.fpl:3:30: error: branches of 'if' have different types: 'then' is int, 'else' is bool

@@ -1,0 +1,5 @@
+// Cases: 'let' without 'in'. The error is at the first token of the next line, where
+// 'in' was expected.
+fn main() -> int =
+  let x = 1
+  print_int(x)

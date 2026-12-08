@@ -8,8 +8,20 @@
  * make an operator left-associative; cmp_expr has no recursion, so a < b < c is an error.
  * %expect 0 makes Bison stop the build if the grammar ever gets a conflict.
  *
- * Not yet: panic-mode recovery (error rules). For now the parser stops at the first
- * syntax error.
+ * Panic-mode recovery (§8.3) uses Bison's built-in "error" token, in these rules:
+ *     expr    : error        inside an expression: skip to 'in' 'then' 'else' ')' ','
+ *     expr    : IF error ELSE expr   an 'if' that lost its 'then': skip to 'else'
+ *     program : program error   at the top level:  skip to the next 'fn' or end of file
+ * How Bison uses them after reporting a syntax error:
+ *   1. it pops states off its stack until it is back in a state where "error" may come
+ *      next (here: wherever an expr was expected, or between two fn definitions);
+ *   2. it pretends an "error" token was read there, and shifts it;
+ *   3. it throws away input tokens until one that is allowed after that error, for
+ *      example 'then' after "if error", and carries on parsing from there.
+ * Until 3 tokens have been read successfully, new errors are not reported: they are
+ * almost always the same mistake seen again (a cascade). %destructor (below) frees
+ * whatever is thrown away. main.c still rejects the program, because error_at() counted
+ * the error: recovery improves the report, it never accepts a wrong program.
  */
 
 %code requires {
@@ -99,6 +111,8 @@ Program parsed_program;         /* the result, read by main.c */
 program
     : fndef                 { program_add(&parsed_program, $1); }
     | program fndef         { program_add(&parsed_program, $2); }
+    | error                 { /* recovery: skip to the next 'fn' (the broken fn is lost) */ }
+    | program error         { /* same, after some good fns */ }
     ;
 
 fndef
@@ -154,10 +168,18 @@ expr
                             { $$ = node_let($2, $3, $5, $7, POS(@2)); }
     | IF expr THEN expr ELSE expr
                             { $$ = node_if($2, $4, $6, POS(@1)); }
+    | IF error ELSE expr    { node_free($4); $$ = node_int(0, POS(@1)); }
+        /* recovery for "if c 1 else 2" (no 'then'): skip to 'else' and keep parsing.
+         * Without this rule the parser would skip ahead looking for a 'then', maybe up
+         * to the end of the file, and miss every later error. */
     | FUN LPAREN opt_params RPAREN ARROW expr
                             { $$ = node_fun($3, $6, POS(@1)); }
     | or_expr               { $$ = $1; }
+    | error                 { $$ = node_int(0, POS(@1)); }
     ;
+    /* "error" = recovery (see the top of this file). The value is a placeholder 0, so the
+     * tree has no holes (no NULL for later code to trip over). It is never checked or
+     * compiled: after a syntax error fplc stops right after parsing (§7). */
 
 opt_annot
     : %empty                { $$ = NULL; }

@@ -1,0 +1,3 @@
+syntax_errors.fpl:3:30: error: unexpected 'then', expected an expression
+syntax_errors.fpl:4:35: error: unexpected 'in', expected an expression
+syntax_errors.fpl:5:8: error: unexpected 'int', expected ':'

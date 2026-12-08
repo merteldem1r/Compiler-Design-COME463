@@ -1,0 +1,6 @@
+// Cases: three independent syntax errors in one run (§8.3). The parser skips to 'then'
+// (line 3), to 'in' (line 4) and to the next 'fn' (line 5), and reports each one once.
+fn f(x: int) -> int = if x > then 1 else 2
+fn g(y: int) -> int = let z = y * in z + 1
+fn h(a int) -> int = a
+fn main() -> int = print_int(f(1) + g(2) + h(3))
