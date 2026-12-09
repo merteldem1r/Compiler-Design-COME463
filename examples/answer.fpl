@@ -1,0 +1,11 @@
+// Spec example 1 (docs/LANGUAGE.md §10): the directive's sample program, written in Anka.
+// Recursion, a function value, if as an expression. Output: 10
+fn double(x: int) -> int = x * 2
+fn apply(f: int -> int, x: int) -> int = f(x)
+fn fact(n: int) -> int =
+  if n <= 1 then 1 else n * fact(n - 1)
+
+fn main() -> int =
+  let x = 5 in
+  let y = apply(double, x) in               // 10
+  print_int(if y > fact(3) then y else fact(3))

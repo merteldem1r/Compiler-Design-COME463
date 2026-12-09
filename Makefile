@@ -2,6 +2,7 @@
 #   make          build build/fplc
 #   make test     build, then run every test (./run_tests.sh)
 #   make tools    print the tool versions (README.md must state the LLVM version)
+#   make examples regenerate examples/*.ll from examples/*.fpl (the demo programs)
 #   make hooks    use the repo's git hooks in .githooks/ (once per clone)
 #   make clean    delete build/
 # Generated files and binaries live in build/ and are never committed.
@@ -58,6 +59,14 @@ $(BUILD)/fplc: $(OBJS)
 test: $(BUILD)/fplc
 	./run_tests.sh
 
+# The directive's examples/ folder: the .ll of 2-3 demo programs, committed so the grader
+# can read them without building. Run from inside examples/ so each file names its
+# source as "answer.fpl", not a path. Rerun after every change to the code generator.
+examples: $(BUILD)/fplc
+	cd examples && for f in *.fpl; do ../$(BUILD)/fplc $$f --emit-ll -o $${f%.fpl}.ll || exit 1; done
+	for f in examples/*.ll; do $(OPT) -passes=verify -disable-output $$f || exit 1; done
+	@echo "examples/*.ll regenerated and verified"
+
 tools:
 	@$(FLEX) --version
 	@$(BISON) --version | head -1
@@ -73,4 +82,4 @@ hooks:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test tools hooks clean
+.PHONY: all test examples tools hooks clean

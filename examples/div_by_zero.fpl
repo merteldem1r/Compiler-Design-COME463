@@ -1,0 +1,4 @@
+// Spec example 6 (docs/LANGUAGE.md §10): the division-by-zero check before sdiv.
+// Prints to stderr "div_by_zero.fpl:4:16: runtime error: division by zero", exit 1.
+fn main() -> int =
+  print_int(10 / (5 - 5))

@@ -1,0 +1,51 @@
+// Cases: a longer program (the directive asks for one of 30+ lines) that uses the
+// language together: a rem helper built from '/', recursion with an accumulator,
+// bool functions, nested if/else if, a function passed as a value (count_if), a lambda,
+// and '&&' guarding a division. Small number theory; every result is worked out below.
+
+// a mod b, for a >= 0 and b > 0 (Anka has no '%', spec §6)
+fn rem(a: int, b: int) -> int = a - a / b * b
+
+fn divides(d: int, n: int) -> bool = d != 0 && rem(n, d) == 0
+
+// trial division: true if n has no divisor d, d + 1, ... up to the square root of n
+fn no_divisor_from(d: int, n: int) -> bool =
+  if d * d > n then true
+  else if divides(d, n) then false
+  else no_divisor_from(d + 1, n)
+
+fn is_prime(n: int) -> bool = n >= 2 && no_divisor_from(2, n)
+
+// how many k with lo <= k <= hi satisfy p
+fn count_if(p: int -> bool, lo: int, hi: int) -> int =
+  if lo > hi then 0
+  else (if p(lo) then 1 else 0) + count_if(p, lo + 1, hi)
+
+// the n-th prime (counting from 1), searching upward from k
+fn nth_prime_from(n: int, k: int) -> int =
+  if is_prime(k) then (if n == 1 then k else nth_prime_from(n - 1, k + 1))
+  else nth_prime_from(n, k + 1)
+
+fn gcd(a: int, b: int) -> int = if b == 0 then a else gcd(b, rem(a, b))
+
+fn sum_digits(n: int) -> int = if n < 10 then n else rem(n, 10) + sum_digits(n / 10)
+
+// the number of Collatz steps (n / 2 if even, else 3n + 1) until n reaches 1
+fn collatz(n: int, steps: int) -> int =
+  if n == 1 then steps
+  else if rem(n, 2) == 0 then collatz(n / 2, steps + 1)
+  else collatz(3 * n + 1, steps + 1)
+
+fn fib(n: int) -> int = if n < 2 then n else fib(n - 1) + fib(n - 2)
+
+fn main() -> int =
+  let _ = print_bool(is_prime(97)) in       // no divisor from 2 to 9 (10 * 10 > 97): true
+  let _ = print_bool(is_prime(91)) in       // 91 = 7 * 13: false
+  let _ = print_int(count_if(is_prime, 1, 100)) in   // 25 primes below 100
+  let _ = print_int(nth_prime_from(10, 2)) in        // 2 3 5 7 11 13 17 19 23 29: 29
+  let _ = print_int(gcd(84, 36)) in                  // gcd(36, 12), gcd(12, 0): 12
+  let _ = print_int(sum_digits(98765)) in            // 9 + 8 + 7 + 6 + 5 = 35
+  let _ = print_int(collatz(27, 0)) in               // the well-known 111 steps
+  let _ = print_int(count_if(fun (k: int) -> fib(k) > 100, 1, 20)) in
+                                                     // fib(12) = 144 is the first > 100: k = 12..20, 9
+  print_int(fib(20))                                 // 6765

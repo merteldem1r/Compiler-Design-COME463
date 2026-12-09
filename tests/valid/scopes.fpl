@@ -1,0 +1,19 @@
+// Cases: scopes and shadowing (§5.2): a let shadows a parameter and reads the old value
+// on the right of '='; an inner let is visible only in its own body; a let shadows a
+// top-level fn and a built-in; a let with a type annotation.
+fn double(x: int) -> int = x * 2
+fn shadow_param(x: int) -> int = let x = x + 1 in x * 10
+
+fn main() -> int =
+  let _ = print_int(shadow_param(4)) in                   // new x = 5, 5 * 10 = 50
+  let a = 1 in
+  let b = (let a = 100 in a + 1) + a in                   // inner a only inside (): 101 + 1
+  let _ = print_int(b) in                                 // 102
+  let _ = print_int(a) in                                 // the outer a again: 1
+  let _ = print_int(double(5)) in                         // fn double: 10
+  let double = fun (n: int) -> n * 3 in                   // from here, double is the lambda
+  let _ = print_int(double(5)) in                         // 15
+  let k: bool = 3 > 2 in
+  let _ = print_bool(k) in                                // true
+  let print_int = fun (n: int) -> print_bool(n > 0) in    // shadows the built-in
+  print_int(-4)                                           // print_bool(-4 > 0): false

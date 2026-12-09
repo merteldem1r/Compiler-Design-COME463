@@ -1,0 +1,23 @@
+// Cases: higher-order functions (§6): a function taking two functions, a function
+// returning one of two top-level functions, a function returning a lambda, a built-in
+// passed as a value, a sum over a range with a function argument, and left-to-right
+// evaluation of arguments (the prints inside the arguments show the order).
+fn inc(x: int) -> int = x + 1
+fn sq(x: int) -> int = x * x
+fn compose_apply(f: int -> int, g: int -> int, x: int) -> int = f(g(x))
+fn pick(up: bool) -> int -> int = if up then inc else sq
+fn adder(n: int) -> int -> int = if n == 1 then inc else fun (x: int) -> x + 2
+fn sum_map(f: int -> int, lo: int, hi: int) -> int =
+  if lo > hi then 0 else f(lo) + sum_map(f, lo + 1, hi)
+fn each(f: int -> int, lo: int, hi: int) -> int =
+  if lo > hi then 0 else let _ = f(lo) in each(f, lo + 1, hi)
+fn minus(a: int, b: int) -> int = a - b
+
+fn main() -> int =
+  let _ = print_int(compose_apply(inc, sq, 5)) in            // inc(sq(5)) = 26
+  let _ = print_int(compose_apply(sq, inc, 5)) in            // sq(inc(5)) = 36
+  let _ = print_int(pick(true)(10) + pick(false)(10)) in     // 11 + 100 = 111
+  let _ = print_int(adder(1)(41) + adder(2)(40)) in          // 42 + 42 = 84
+  let _ = print_int(sum_map(sq, 1, 4)) in                    // 1 + 4 + 9 + 16 = 30
+  let _ = each(print_int, 7, 9) in                           // prints 7, 8, 9
+  print_int(minus(print_int(1) + 10, print_int(2) + 5))     // prints 1, then 2, then 10 - 5 = 5

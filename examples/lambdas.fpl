@@ -1,0 +1,9 @@
+// Spec example 3 (docs/LANGUAGE.md §10): anonymous functions, a function returning a
+// function. Each 'fun' becomes a hidden top-level function @anka.fun.N. Output: 81 70
+fn twice(f: int -> int, x: int) -> int = f(f(x))
+fn pick(b: bool) -> int -> int =
+  if b then fun (x: int) -> x + 1 else fun (x: int) -> x * 10
+
+fn main() -> int =
+  let _ = print_int(twice(fun (n: int) -> n * n, 3)) in   // (3*3)*(3*3) = 81
+  print_int(pick(false)(7))                               // 7 * 10 = 70
