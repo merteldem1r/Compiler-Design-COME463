@@ -21,7 +21,7 @@ The root mirrors the final-project deliverable (`README.md`, `SPEC.md`, `src/`, 
 ```
 CLAUDE.md                    this file: orientation only
 README.md                    human-facing intro; becomes the deliverable README (author, path, LLVM version, build/run)
-Makefile                     make · make test · make tools · make hooks · make clean
+Makefile                     make · make test · make examples · make tools · make hooks · make clean
 .githooks/commit-msg         commit-message check (type prefix, ≤ 72 chars, imperative); enable with `make hooks`
 .github/workflows/ci.yml     CI on push/PR: commit messages, gcc + clang -Werror build, P1 tests, run_tests.sh
 src/                         the compiler: lexer.l, parser.y, ast.{c,h}, check.{c,h}, codegen.{c,h},
@@ -29,6 +29,7 @@ src/                         the compiler: lexer.l, parser.y, ast.{c,h}, check.{
 runtime.c                    print_int, print_bool; linked into every compiled program
 run_tests.sh                 builds fplc, runs tests/, verifies every .ll with opt, PASS/FAIL
 tests/                       valid/ errors/ recovery/ runtime/: X.fpl + hand-computed X.expected
+examples/                    3 demo .fpl + their .ll (regenerate with `make examples` after codegen changes)
 .claude/
   rules/                     binding rules, loaded automatically (see index below)
   skills/wrap-up/            /wrap-up: end-of-session handoff
@@ -63,7 +64,7 @@ projects/
 - **C11 + Flex 2.6 + Bison 3.8 (Homebrew)**, emitting LLVM IR as text; **LLVM/clang 23 (Homebrew)** for `opt` and linking. Both Homebrew packages are keg-only (not on PATH); the Makefile finds them under `/opt/homebrew/opt/`. Must also build with `gcc` on Linux.
 - Verify IR with `opt -passes=verify -disable-output x.ll` (LLVM 23 rejects the old `opt -verify`).
 - Python in `.venv/` only for side tools (tiktoken BPE comparison).
-- Commands: `make` (build `build/fplc`) · `make tools` (versions) · `make hooks` (once per clone). Planned: `./run_tests.sh` (all tests), `make package`.
+- Commands: `make` (build `build/fplc`) · `./run_tests.sh` or `make test` (all tests) · `make examples` (regenerate + verify `examples/*.ll`) · `make tools` (versions) · `make hooks` (once per clone). Planned: `make package`.
 - CI (GitHub Actions, Ubuntu 24.04 = the grading OS, apt LLVM 18) must stay green; it runs `./run_tests.sh` automatically once that file exists. Keep emitted IR valid for LLVM 18 as well as 23.
 
 ## References

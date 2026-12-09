@@ -4,6 +4,32 @@ Newest entry on top. One entry per working session, written by `/wrap-up`.
 
 ---
 
+## 2026-12-08 (ended 2026-12-09) — Whole compiler built: parser to LLVM IR, recovery, 25 tests
+
+**Done**
+- Status analysis at the start: no work 2026-11-28 to 12-07, only the P1 lexer existed. Plan changed to "build all phases thin first". The three commits made between sessions without a log entry (`17d0f0f`, `8f67164`, `9d2ab51`) were README/doc edits: pipeline diagram text, an HTML doc removed, the Anka banner.
+- **Phase 1:** lexer updated to v1.0 (columns, EOF position, bad-literal and bad-byte messages); full Bison grammar (0 conflicts, `%expect 0`, custom messages with `parse.lac full`); AST + `--emit-ast`; `diag.c` (`error_at`); `main.c` CLI (`--tokens --emit-ast --check --emit-ll [-o]`). **Panic-mode recovery** with 3 `error` rules: `expr: error`, `IF error ELSE expr`, `program: program error`.
+- **Phase 2:** `check.c`: globals + scope stack, two passes (mutual recursion), all type rules, capture detection (`fun_floor`), `error` type against cascades, messages as in spec §8.2.
+- **Phase 3:** `codegen.c` complete: SSA values, `if` → `br` + `phi` (with `cur_label` for nested blocks), short-circuit `&&`/`||`, `/` with the zero check and the `INT_MIN / -1` case (`select`), lambda lifting to `@anka.fun.N`, function values as `ptr`, `zeroext` on `i1`. `runtime.c`: `print_int`, `print_bool`, `anka_div_by_zero`.
+- **Tests: 25/25 PASS** in `run_tests.sh` (10 valid incl. the 51-line `primes`, 6 errors (5 syntax + 1 lexical) + 5 type, 3 recovery, 1 runtime in the new `tests/runtime/`). Every expected file worked out by hand; columns cross-checked with `awk`. By hand: 16,456 truncation runs + 300 random-token files, 0 crashes; `leaks` 0; mutation `add` → `sub` fails 7 tests.
+- `examples/` (spec examples 1, 3, 6 as `.fpl` + `.ll`) and `make examples`.
+- Spec: §2.6 (bad literal passed on as 0), §8.3 rewritten for recovery, §11.8 new decision (restart at `fn`, not `let`).
+- `docs/study/fplc-walkthrough.html`: a study page for the whole compiler (glossary, one program traced through every stage, real code, practice questions), updated after each step.
+
+**Bugs hit**
+- `<<EOF>>` rules don't run Flex's `YY_USER_ACTION`, so the end-of-file token kept a stale position (`2:33` in a 1-line file). Fix: `set_eof_location()`; test `errors/syntax_eof`.
+- Recovery: an `if` without `then` made Bison skip input looking for a `then`, possibly to the end of the file, losing every later error. Found by tracing by hand before testing. Fix: rule `IF error ELSE expr`; test `recovery/mixed_errors`.
+- Recovery design: an `error` rule returning `NULL` would crash `node_call` on `(1 +)(2)` (it reads the callee's position). Fix: a placeholder `node_int(0)`.
+- Test procedure: after a mutation test, `mv` restored `codegen.c` with an old timestamp, so `make` didn't rebuild and the suite still failed. Lesson: `make clean` before re-testing.
+- Two `*/` inside C comments in `lexer.l` would have ended the comments early; reworded.
+
+**Next**
+1. Add the truncation check to `run_tests.sh`: cut each valid test at ~30 evenly spaced points, run `fplc --check`, fail on any exit status other than 0 or 1; one PASS/FAIL line (cutting at every byte takes ~40 s, too slow).
+2. Write `SPEC.md` v1 (≤ 2 pages) from `docs/LANGUAGE.md`; keep v1 as the LLM experiment's baseline.
+3. Start the LLM experiment: write the 10 tasks (2 with function values), fresh chat with only `SPEC.md`. **Still open:** the student must make the GitHub repo private, and confirm the `fn`-instead-of-`let` recovery decision (or ask the professor).
+
+---
+
 ## 2026-11-27 — Final project kickoff: analysis, repo reorg, CI, spec v1.0
 
 **Done**

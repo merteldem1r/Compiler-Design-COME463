@@ -1358,6 +1358,9 @@ tests/runtime/X.fpl   + X.expected    compiles and runs, then must stop with thi
   <tr><td><code>valid/short_circuit</code></td><td>the right side of <code>&amp;&amp;</code>/<code>||</code> runs only when needed; a guarded division by zero never happens</td></tr>
   <tr><td><code>valid/division</code></td><td>rounding toward zero, <code>gcd</code>, <code>x / -1</code>, and -2147483648 / -1 wrapping</td></tr>
   <tr><td><code>valid/lambdas</code></td><td>lambdas as arguments and as results, <code>if</code> choosing a lambda, calling a lambda directly</td></tr>
+  <tr><td><code>valid/scopes</code></td><td>shadowing a parameter, a top-level function and a built-in; an inner <code>let</code> ends with its body</td></tr>
+  <tr><td><code>valid/higher_order</code></td><td>functions taking and returning functions, a built-in as a value, arguments evaluated left to right</td></tr>
+  <tr><td><code>valid/primes</code></td><td>the required longer program (51 lines): primes, gcd, digit sums, Collatz steps, Fibonacci</td></tr>
   <tr><td><code>runtime/div_by_zero</code></td><td>the message points at the <code>/</code>, goes to stderr, exit status 1; output printed before it still appears</td></tr>
   <tr><td><code>errors/lex_bad_char</code></td><td><code>@</code> is reported and skipped, with no follow-up error</td></tr>
   <tr><td><code>errors/syntax_*</code> (5 files)</td><td>missing <code>then</code>, missing <code>in</code>, unclosed <code>(</code>, unexpected end of file, chained comparison</td></tr>
@@ -1366,13 +1369,13 @@ tests/runtime/X.fpl   + X.expected    compiles and runs, then must stop with thi
   <tr><td><code>recovery/syntax_errors</code></td><td>3 syntax errors; the parser restarts at <code>then</code>, <code>in</code> and <code>fn</code></td></tr>
   <tr><td><code>recovery/mixed_errors</code></td><td>a bad character plus 2 syntax errors; a type error in the same file is <em>not</em> reported, because checking is skipped after syntax errors</td></tr>
 </table></div>
-<p>Result on 2026-12-08: <b>22 passed, 0 failed</b>.</p>
+<p>Result on 2026-12-08: <b>25 passed, 0 failed</b>.</p>
 
 <h3>Three extra checks</h3>
 <ul>
   <li><b>Truncation:</b> every test file cut off at every possible position, in every mode: 20,742 runs, <b>0 crashes</b>. The directive requires that a cut-off file never crashes the compiler.</li>
   <li><b>Memory:</b> the macOS <code>leaks</code> tool found <b>0 leaks</b> on a valid program, a program with type errors, and one with a syntax error.</li>
-  <li><b>Mutation:</b> changing <code>add</code> to <code>sub</code> in codegen on purpose made 4 tests fail, so the suite really checks the output. The professor will try this at the demo. Lesson learned: after changing a file back, run <code>make clean</code> first, or <code>make</code> may keep the old build because of file timestamps.</li>
+  <li><b>Mutation:</b> changing <code>add</code> to <code>sub</code> in codegen on purpose made 7 of the 25 tests fail, so the suite really checks the output. The professor will try this at the demo. Lesson learned: after changing a file back, run <code>make clean</code> first, or <code>make</code> may keep the old build because of file timestamps.</li>
 </ul>
 </section>
 
@@ -1384,7 +1387,8 @@ tests/runtime/X.fpl   + X.expected    compiles and runs, then must stop with thi
   <tr><th style="width:18%">When</th><th>Work</th></tr>
   <tr><td>Tue 2026-12-08</td><td><b>Done:</b> codegen for <code>if</code> (<code>br</code> + <code>phi</code>), <code>&amp;&amp;</code>/<code>||</code>, <code>/</code> with the division-by-zero check, <code>fun</code></td></tr>
   <tr><td>Tue 2026-12-08</td><td><b>Done:</b> panic-mode recovery in the parser; 5 syntax-error tests, 5 type-error tests, 3 recovery tests</td></tr>
-  <tr><td>Wed 2026-12-09</td><td>10+ valid tests, one 30+ line program, <code>examples/</code></td></tr>
+  <tr><td>Tue 2026-12-08</td><td><b>Done:</b> 10 valid tests, one 51-line program, <code>examples/</code> with <code>make examples</code></td></tr>
+  <tr><td>Next session</td><td>Truncation check inside <code>run_tests.sh</code>, <code>SPEC.md</code>, start the LLM experiment</td></tr>
   <tr><td>Fri 2026-12-11</td><td><code>SPEC.md</code>, the LLM experiment, the BPE comparison</td></tr>
   <tr><td>Sat-Sun 12-12/13</td><td><code>REPORT.pdf</code>, README, packaging, a dry run from an empty folder, submit</td></tr>
   <tr><td>Mon 2026-12-14</td><td>Demo slide and rehearsal</td></tr>

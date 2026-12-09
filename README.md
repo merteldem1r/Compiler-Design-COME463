@@ -180,11 +180,12 @@ Expected outputs are worked out by hand, never copied from the compiler itself. 
 ```text
 .
 ├── README.md                 this file
-├── Makefile                  make · make test · make tools · make hooks · make clean
+├── Makefile                  make · make test · make examples · make tools · make hooks · make clean
 ├── src/                      the compiler: lexer.l, parser.y, ast, check, codegen, diag, main.c
 ├── runtime.c                 print_int, print_bool, the division-by-zero handler
 ├── run_tests.sh              builds fplc and runs every test
 ├── tests/                    valid/ · errors/ · recovery/ · runtime/
+├── examples/                 3 demo programs (.fpl) and their LLVM IR (.ll), from `make examples`
 ├── docs/
 │   ├── LANGUAGE.md           Anka v1.0 specification, the source of truth
 │   ├── PLAN.md               current plan, checklist, decisions, bugs found
@@ -200,7 +201,7 @@ Expected outputs are worked out by hand, never copied from the compiler itself. 
 ├── .claude/ · CLAUDE.md      rules and orientation for the AI coding assistant
 ```
 
-Later phases add the deliverable files at the root: `SPEC.md` (a 2-page language summary), `runtime.c`, `run_tests.sh`, `examples/` (sample `.ll` output) and `REPORT.pdf`.
+Still to come at the root: `SPEC.md` (a 2-page language summary) and `REPORT.pdf`.
 
 ## Development workflow
 
