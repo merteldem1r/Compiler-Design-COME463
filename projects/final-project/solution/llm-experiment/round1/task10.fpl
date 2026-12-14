@@ -1,0 +1,6 @@
+fn square(x: int) -> int = x * x
+
+fn sum_range(f: int -> int, a: int, b: int) -> int =
+  if a > b then 0 else f(a) + sum_range(f, a + 1, b)
+
+fn main() -> int = print_int(sum_range(square, 1, 5))

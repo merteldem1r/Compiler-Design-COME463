@@ -1,0 +1,13 @@
+fn rem(a: int, b: int) -> int = a - a / b * b
+
+fn has_divisor(n: int, d: int) -> bool =
+  if d * d > n then false
+  else if rem(n, d) == 0 then true
+  else has_divisor(n, d + 1)
+
+fn is_prime(n: int) -> bool =
+  if n < 2 then false else !has_divisor(n, 2)
+
+fn main() -> int =
+  let _ = print_bool(is_prime(97)) in
+  print_bool(is_prime(91))

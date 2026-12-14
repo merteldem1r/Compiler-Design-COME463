@@ -1,0 +1,8 @@
+fn max3(a: int, b: int, c: int) -> int =
+  if a >= b && a >= c then a
+  else if b >= c then b
+  else c
+
+fn main() -> int =
+  let _ = print_int(max3(3, 9, 4)) in
+  print_int(max3(-5, -2, -8))

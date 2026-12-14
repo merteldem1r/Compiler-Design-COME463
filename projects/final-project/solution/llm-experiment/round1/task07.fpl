@@ -1,0 +1,6 @@
+fn rem(a: int, b: int) -> int = a - a / b * b
+fn collatz_steps(n: int) -> int =
+  if n == 1 then 0
+  else if rem(n, 2) == 0 then 1 + collatz_steps(n / 2)
+  else 1 + collatz_steps(3 * n + 1)
+fn main() -> int = print_int(collatz_steps(6))

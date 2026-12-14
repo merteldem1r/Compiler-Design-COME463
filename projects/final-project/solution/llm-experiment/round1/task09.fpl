@@ -1,0 +1,6 @@
+// Applies f to x exactly n times. Output: 32
+fn apply_n(f: int -> int, n: int, x: int) -> int =
+  if n == 0 then x else apply_n(f, n - 1, f(x))
+
+fn main() -> int =
+  print_int(apply_n(fun (v: int) -> v * 2, 5, 1))

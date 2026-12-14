@@ -26,4 +26,23 @@ Expected outputs were worked out by hand (column "Why"), not produced by `fplc`.
 
 ## Results
 
-(filled in after the runs)
+**Model:** Claude Haiku 5.5, run 2026-12-14 as 10 separate Claude Code subagents (one per task, empty context, told to read only its `prompts/taskNN.txt` and use no other tool). Each used exactly 1 tool call (the Read of its prompt). Answers saved verbatim in `round1/`.
+
+### Round 1 (SPEC.md v1)
+
+| Task | Compiles | Correct | Notes |
+|---|---|---|---|
+| 01 gcd | yes | yes | copied the spec's `rem` helper |
+| 02 fib | yes | yes | |
+| 03 is_prime | yes | yes | `rem` helper; `!` on a bool call; `d * d > n` bound |
+| 04 digit_sum | yes | yes | `rem` helper |
+| 05 power | yes | yes | |
+| 06 max3 | yes | yes | `if … else if …` chain, `let _ =` sequencing |
+| 07 collatz | yes | yes | `rem` helper |
+| 08 count_divisors | yes | yes | `rem` helper; accumulator parameter instead of a loop |
+| 09 apply_n (fun value) | yes | yes | anonymous `fun (v: int) -> v * 2` |
+| 10 sum_range (fun value) | yes | yes | named function passed as a value |
+
+**Total: compiles 10/10, correct 10/10.** The repair loop had nothing to repair.
+
+Observations: all 5 tasks that need a remainder used the `rem` helper written in SPEC.md §5, word for word; none wrote `%` (which Anka does not have). Both sequencing tasks used `let _ = … in`, exactly as in §5 and the examples. The model never used `;`, `{ }`, `return` or a loop.

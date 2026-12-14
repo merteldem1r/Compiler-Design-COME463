@@ -1,0 +1,3 @@
+fn rem(a: int, b: int) -> int = a - a / b * b
+fn gcd(a: int, b: int) -> int = if b == 0 then a else gcd(b, rem(a, b))
+fn main() -> int = print_int(gcd(1071, 462))

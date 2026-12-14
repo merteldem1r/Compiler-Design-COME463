@@ -1,0 +1,10 @@
+fn rem(a: int, b: int) -> int = a - a / b * b
+
+fn count_from(d: int, n: int, acc: int) -> int =
+  if d > n then acc
+  else if rem(n, d) == 0 then count_from(d + 1, n, acc + 1)
+  else count_from(d + 1, n, acc)
+
+fn count_divisors(n: int) -> int = count_from(1, n, 0)
+
+fn main() -> int = print_int(count_divisors(36))

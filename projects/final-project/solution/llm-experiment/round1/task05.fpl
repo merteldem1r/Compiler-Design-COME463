@@ -1,0 +1,2 @@
+fn power(b: int, e: int) -> int = if e == 0 then 1 else b * power(b, e - 1)
+fn main() -> int = print_int(power(2, 10))   // prints 1024
