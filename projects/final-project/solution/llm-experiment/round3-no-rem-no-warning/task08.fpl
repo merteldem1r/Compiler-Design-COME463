@@ -1,0 +1,8 @@
+fn count_helper(d: int, n: int) -> int =
+  if d > n then 0
+  else if n / d * d == n then 1 + count_helper(d + 1, n)
+  else count_helper(d + 1, n)
+
+fn count_divisors(n: int) -> int = count_helper(1, n)
+
+fn main() -> int = print_int(count_divisors(36))

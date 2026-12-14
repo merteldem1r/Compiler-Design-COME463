@@ -1,0 +1,14 @@
+// Trial division: n is prime when n >= 2 and no d in [2, sqrt(n)] divides it.
+// Anka has no % operator, so divisibility is tested as n / d * d == n.
+fn has_factor(n: int, d: int) -> bool =
+  if d * d > n then false
+  else if n / d * d == n then true
+  else has_factor(n, d + 1)
+
+fn is_prime(n: int) -> bool =
+  if n < 2 then false
+  else !has_factor(n, 2)
+
+fn main() -> int =
+  let _ = print_bool(is_prime(97)) in
+  print_bool(is_prime(91))

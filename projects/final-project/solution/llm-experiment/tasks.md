@@ -46,3 +46,19 @@ Expected outputs were worked out by hand (column "Why"), not produced by `fplc`.
 **Total: compiles 10/10, correct 10/10.** The repair loop had nothing to repair.
 
 Observations: all 5 tasks that need a remainder used the `rem` helper written in SPEC.md §5, word for word; none wrote `%` (which Anka does not have). Both sequencing tasks used `let _ = … in`, exactly as in §5 and the examples. The model never used `;`, `{ }`, `return` or a loop.
+
+### Rounds 2 and 3: change one thing, re-measure
+
+Round 1 had no failures, so the repair loop had nothing to work on. Hypothesis: the model succeeded only because SPEC.md hands it the `rem` helper; without it, it would write `%` (as in Python, C, Java) and fail. We changed the spec, one thing per round, and re-ran the 5 tasks that need a remainder (01, 03, 04, 07, 08), each in a new agent:
+
+| Round | Spec change (variant file) | Compiles | Correct | Wrote `%` | How the remainder was written |
+|---|---|---|---|---|---|
+| 1 | none (`SPEC.md`) | 5/5 | 5/5 | 0 | copied `rem(a, b)` helper (5/5) |
+| 2 | removed the `rem` hint and the gcd example (`SPEC-no-rem-hint.md`) | 5/5 | 5/5 | 0 | inline `a - (a / b) * b` or a `divides` helper |
+| 3 | also removed "`%` is not in Anka" (`SPEC-no-rem-no-warning.md`: `%` appears nowhere) | 5/5 | 5/5 | 0 | inline `n / d * d == n`; one answer commented "Anka has no % operator" |
+
+**All runs: 20 programs, 20 compile, 20 correct. Repair loop: 0 failures to repair**, so we could not measure how many failures our messages fix. Our hypothesis was wrong: the hint was not needed.
+
+**Conclusion (what made Anka LLM-friendly here):** the model kept strictly to the closed token list and the examples. It never used a construct the spec does not list, even one as common as `%`. What helped most: (1) a short, complete token list and grammar (the model treats "not listed" as "not allowed"); (2) C-style calls `f(x, y)` and full type annotations, so every function's contract is visible; (3) one worked example per idea (sequencing with `let _`, function values, `fun`). Limits: one model (Claude Haiku 5.5), small tasks, 20 runs. A harder task set or a weaker model would be needed to exercise the repair loop.
+
+**Not changed:** `%` still produces two messages (`unexpected character '%'` and a follow-on syntax error, seen in our own test). A message like "Anka has no '%'; write a - a / b * b" would help a human, but the experiment gave no evidence the LLM needs it, so we left the compiler unchanged before the demo.

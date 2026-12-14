@@ -1,0 +1,13 @@
+fn divides(d: int, n: int) -> bool = n - (n / d) * d == 0
+
+fn has_factor(n: int, d: int) -> bool =
+  if d * d > n then false
+  else if divides(d, n) then true
+  else has_factor(n, d + 1)
+
+fn is_prime(n: int) -> bool =
+  if n < 2 then false else !has_factor(n, 2)
+
+fn main() -> int =
+  let _ = print_bool(is_prime(97)) in
+  print_bool(is_prime(91))

@@ -1,0 +1,7 @@
+// Counts the Collatz steps from n down to 1. Output for 6: 8
+fn collatz_steps(n: int) -> int =
+  if n <= 1 then 0
+  else if n / 2 * 2 == n then 1 + collatz_steps(n / 2)
+  else 1 + collatz_steps(3 * n + 1)
+
+fn main() -> int = print_int(collatz_steps(6))

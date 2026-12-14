@@ -1,0 +1,9 @@
+fn divides(d: int, n: int) -> bool = n == (n / d) * d
+
+fn count_from(d: int, n: int) -> int =
+  if d > n then 0
+  else (if divides(d, n) then 1 else 0) + count_from(d + 1, n)
+
+fn count_divisors(n: int) -> int = count_from(1, n)
+
+fn main() -> int = print_int(count_divisors(36))

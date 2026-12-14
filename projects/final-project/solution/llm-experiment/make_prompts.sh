@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # make_prompts.sh: write prompts/taskNN.txt = instructions + SPEC.md + one task.
 # The task texts are read from the table in tasks.md (column 3).
-# Usage: ./make_prompts.sh            (run from this folder)
+# Usage: ./make_prompts.sh [spec file] [output folder]
+#        defaults: ../../../../SPEC.md (the real spec) and prompts/
 set -euo pipefail
 cd "$(dirname "$0")"
-SPEC=../../../../SPEC.md
+SPEC=${1:-../../../../SPEC.md}
+OUTDIR=${2:-prompts}
+mkdir -p "$OUTDIR"
 
 # Every table row that starts with "| 01 |" ... "| 10 |" is a task.
 grep -E '^\| [0-9][0-9] \|' tasks.md | while IFS='|' read -r _ num text _; do
@@ -21,10 +24,10 @@ grep -E '^\| [0-9][0-9] \|' tasks.md | while IFS='|' read -r _ num text _; do
         echo "===== END OF SPEC ====="
         echo
         echo "Task: $text"
-    } > "prompts/task$num.txt"
+    } > "$OUTDIR/task$num.txt"
 done
 
-echo "Wrote $(ls prompts/*.txt | wc -l | tr -d ' ') prompts in prompts/."
+echo "Wrote $(ls "$OUTDIR"/*.txt | wc -l | tr -d ' ') prompts in $OUTDIR/ from $SPEC."
 echo
 echo "Repair prompt (same chat, once, only if the program did not compile):"
 echo "  The Anka compiler rejected your program with this message:"
