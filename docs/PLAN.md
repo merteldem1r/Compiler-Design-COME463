@@ -98,7 +98,8 @@ The original schedule, kept for the record:
 - [x] (2026-12-14) `README.md` final: update status, the real CLI, test counts and LLVM version at submission
 - [x] `make package` + dry run from an empty folder: 26/26, LLM check 10/10 (2026-12-14; real gcc not checked locally, CI covers it)
 - [ ] Submit `dist/final-project.zip` · `git tag final-submission` (student)
-- [ ] Demo: one slide, valid program → output, errors → diagnostics, AST/IR dump, hardest bug, LLM results
+- [x] (2026-12-14: `demo/demo.sh` 8 steps, `demo/README.md` cheat sheet, `demo/Anka-presentation.pdf` 5 + 5 backup slides built from real output by `demo/slides/build.sh`) Demo: one slide, valid program → output, errors → diagnostics, AST/IR dump, hardest bug, LLM results
+- [ ] Rehearse the demo once, including the mutation test (student)
 
 ## Bugs log (raw material for REPORT §2, needs 3)
 

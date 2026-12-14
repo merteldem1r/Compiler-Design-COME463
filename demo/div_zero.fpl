@@ -1,0 +1,4 @@
+// Division by zero is caught at run time.
+fn main() -> int =
+  let d = 5 - 5 in
+  print_int(10 / d)

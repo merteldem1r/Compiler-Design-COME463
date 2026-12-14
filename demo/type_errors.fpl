@@ -1,0 +1,6 @@
+// Three independent type errors, reported in one run, no cascade.
+fn f(x: int) -> int = x + true
+fn main() -> int =
+  let y = 1 in
+  let g = fun (z: int) -> z + y in
+  f(1, 2)

@@ -1,0 +1,13 @@
+// A valid program. Recursion, a function value, an anonymous function,
+// let bindings and if as an expression.
+fn fact(n: int) -> int =
+  if n <= 1 then 1 else n * fact(n - 1)
+
+fn apply_twice(f: int -> int, x: int) -> int = f(f(x))
+
+fn main() -> int =
+  let a = fact(5) in                                 // 120
+  let b = apply_twice(fun (x: int) -> x + 10, a) in  // 140
+  let _ = print_int(a) in
+  let _ = print_int(b) in
+  print_bool(b > a && fact(3) == 6)                  // true

@@ -1,0 +1,7 @@
+// Syntax errors. The parser recovers and keeps going.
+fn bad(n: int) -> int =
+  if n > 0 1 else 0
+
+fn worse(x: int) -> int = (x + ) * 2
+
+fn main() -> int = print_int(bad(1))
