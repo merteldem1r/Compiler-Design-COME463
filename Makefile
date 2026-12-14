@@ -3,6 +3,7 @@
 #   make test     build, then run every test (./run_tests.sh)
 #   make tools    print the tool versions (README.md must state the LLVM version)
 #   make examples regenerate examples/*.ll from examples/*.fpl (the demo programs)
+#   make package  build dist/final-project.zip, the submission
 #   make hooks    use the repo's git hooks in .githooks/ (once per clone)
 #   make clean    delete build/
 # Generated files and binaries live in build/ and are never committed.
@@ -67,6 +68,24 @@ examples: $(BUILD)/fplc
 	for f in examples/*.ll; do $(OPT) -passes=verify -disable-output $$f || exit 1; done
 	@echo "examples/*.ll regenerated and verified"
 
+# The submission: dist/final-project.zip with the directive's deliverable layout (§8),
+# plus the docs the README links to and the LLM experiment's files. Built from a clean
+# copy, so nothing from build/ or the rest of the repo gets in.
+PKG       = $(BUILD)/package/final-project
+PKG_FILES = README.md SPEC.md REPORT.pdf Makefile runtime.c run_tests.sh src tests examples
+
+package:
+	rm -rf $(BUILD)/package dist/final-project.zip
+	mkdir -p $(PKG)/docs/assets $(PKG)/docs/study $(PKG)/projects/final-project dist
+	cp -R $(PKG_FILES) $(PKG)/
+	cp docs/LANGUAGE.md $(PKG)/docs/
+	cp docs/assets/anka-banner.svg $(PKG)/docs/assets/
+	cp docs/study/fplc-walkthrough.html $(PKG)/docs/study/
+	cp -R projects/final-project/solution $(PKG)/projects/final-project/
+	find $(PKG) -name .DS_Store -delete
+	cd $(BUILD)/package && zip -qr ../../dist/final-project.zip final-project
+	@echo "dist/final-project.zip: $$(unzip -l dist/final-project.zip | tail -1)"
+
 tools:
 	@$(FLEX) --version
 	@$(BISON) --version | head -1
@@ -82,4 +101,4 @@ hooks:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test examples tools hooks clean
+.PHONY: all test examples package tools hooks clean

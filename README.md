@@ -19,7 +19,9 @@ BIL/COME 463 Compiler Design · Fall 2026
 | **Author**         | Mert Eldemir (student no. 25120205086), working alone |
 | **Compiler**       | `fplc`: source files `*.fpl` in, LLVM IR out          |
 | **Implementation** | Path A: C11 + Flex + Bison, IR emitted as text        |
-| **Specification**  | [`docs/LANGUAGE.md`](docs/LANGUAGE.md) (Anka v1.0)    |
+| **Specification**  | [`SPEC.md`](SPEC.md) (2 pages) · full reference [`docs/LANGUAGE.md`](docs/LANGUAGE.md) (Anka v1.0) |
+| **LLVM version**   | 23.1.6 (Homebrew, macOS); CI also checks LLVM 18.1.3 (Ubuntu 24.04) |
+| **Report**         | [`REPORT.pdf`](REPORT.pdf) (3 pages)                  |
 | **Demo**           | Tuesday 2026-12-15                                    |
 
 This repository holds one compiler that grew over the semester. **Project 1** built a lexer. The **final project** turns it into `fplc`, a complete compiler for **Anka**, a small statically typed functional language. It is designed to be easy to read for both **humans and LLMs**, and part of the project measures how well an LLM can write it.
@@ -98,10 +100,15 @@ prog.fpl:3:14: error: condition of 'if': expected bool, found int
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Project 1: lexer for Anka v0.2 (C-like)                                 | Done, submitted and frozen in [`projects/project-1/`](projects/project-1/) |
 | Language specification, Anka v1.0                                       | Done, reviewed 2026-11-27                                                  |
-| Phase 1: lexer update, parser, AST, `--emit-ast`, syntax error recovery | Done in code (2026-12-08); `SPEC.md` still to write                        |
-| Phase 2: type checker                                                   | In progress: all rules written, more tests needed                          |
-| Phase 3: LLVM code generation, runtime, full test suite                 | In progress: all features generate code (2026-12-08); test suite growing  |
-| Report, LLM experiment, demo                                            | Planned                                                                    |
+| Phase 1: `SPEC.md`, lexer, parser, AST, `--emit-ast`, panic-mode recovery | Done                                                                     |
+| Phase 2: type checker (scopes, mutual recursion, capture check, `error` type) | Done                                                                 |
+| Phase 3: LLVM code generation, runtime, `run_tests.sh` (26/26 pass)     | Done                                                                       |
+| LLM experiment (20 programs, 20 correct) and BPE comparison             | Done, in [`projects/final-project/solution/`](projects/final-project/solution/) |
+| `REPORT.pdf`, package                                                   | Done (2026-12-14)                                                          |
+| Bonus (+10%)                                                            | Not attempted                                                              |
+| Demo                                                                    | Tuesday 2026-12-15                                                         |
+
+Not supported, by design (as the directive allows): closures (an anonymous function that uses an outer variable is rejected with an error), the `%` operator (write `a - a / b * b`), type inference.
 
 The schedule, the detailed checklist and the decisions log are in [`docs/PLAN.md`](docs/PLAN.md).
 
@@ -152,7 +159,7 @@ make clean            # deletes build/
 ```
 
 > [!NOTE]
-> **Right now** every mode below works and every language feature generates code. After a syntax error the parser recovers and reports the next independent error too. Our `.ll` files carry no target triple, so `clang` warns that it is "overriding the module target triple"; `-Wno-override-module` silences only that warning.
+> Every mode below works and every language feature generates code. After a syntax error the parser recovers and reports the next independent error too. Our `.ll` files carry no target triple, so `clang` warns that it is "overriding the module target triple"; `-Wno-override-module` silences only that warning.
 
 ```bash
 ./build/fplc prog.fpl --emit-ast              # print the AST
@@ -168,19 +175,22 @@ clang -Wno-override-module prog.ll runtime.c -o prog && ./prog   # build and run
 | Suite              | Location                         | How to run                             | What it checks                                                                      |
 | ------------------ | -------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------- |
 | Project 1 (frozen) | `projects/project-1/code/tests/` | `make -C projects/project-1/code test` | 8 files, 34 numbered lexer cases, each compared with a hand-checked expected output |
-| Valid programs     | `tests/valid/`                   | `./run_tests.sh`                       | the program's output                                                                |
-| Error programs     | `tests/errors/`                  | `./run_tests.sh`                       | the exact error messages                                                            |
-| Runtime errors     | `tests/runtime/`                 | `./run_tests.sh`                       | the program stops with exit status 1 and the exact message (division by zero)       |
-| Recovery           | `tests/recovery/`                | `./run_tests.sh`                       | several errors reported in one run, with no cascades                                |
+| Valid programs     | `tests/valid/` (10)              | `./run_tests.sh`                       | the program's output (precedence, shadowing, recursion, higher-order, a 51-line primes program) |
+| Error programs     | `tests/errors/` (6 syntax/lexical + 5 type) | `./run_tests.sh`            | the exact error messages                                                            |
+| Runtime errors     | `tests/runtime/` (1)             | `./run_tests.sh`                       | the program stops with exit status 1 and the exact message (division by zero)       |
+| Recovery           | `tests/recovery/` (3)            | `./run_tests.sh`                       | several errors reported in one run, with no cascades                                |
+| Truncation         | every valid test, cut at 30 points | `./run_tests.sh`                     | 300 cut programs: `fplc` exits 0 or 1, never crashes                                |
 
-Expected outputs are worked out by hand, never copied from the compiler itself. `run_tests.sh` also checks every generated `.ll` file with `opt -passes=verify`.
+Expected outputs are worked out by hand, never copied from the compiler itself. `run_tests.sh` also checks every generated `.ll` file with `opt -passes=verify`. Current result: **26 passed, 0 failed**. Changing `add` to `sub` in the code generator makes 7 tests fail.
 
 ## Repository layout
 
 ```text
 .
 ├── README.md                 this file
-├── Makefile                  make · make test · make examples · make tools · make hooks · make clean
+├── SPEC.md                   the language in 2 pages (also what the LLM experiment's model saw)
+├── REPORT.pdf                the 3-page report
+├── Makefile                  make · make test · make examples · make package · make tools · make hooks · make clean
 ├── src/                      the compiler: lexer.l, parser.y, ast, check, codegen, diag, main.c
 ├── runtime.c                 print_int, print_bool, the division-by-zero handler
 ├── run_tests.sh              builds fplc and runs every test
@@ -195,13 +205,13 @@ Expected outputs are worked out by hand, never copied from the compiler itself. 
 │   └── lectures-notes/       course material from the instructor
 ├── projects/
 │   ├── project-1/            submitted and frozen: assignment, report, lexer code + tests, study notes
-│   └── final-project/        the final-project assignment text
+│   └── final-project/        the assignment text; solution/: LLM experiment, BPE counts, report source
 ├── .githooks/commit-msg      local commit-message check
 ├── .github/workflows/ci.yml  continuous integration on GitHub Actions
 ├── .claude/ · CLAUDE.md      rules and orientation for the AI coding assistant
 ```
 
-Still to come at the root: `SPEC.md` (a 2-page language summary) and `REPORT.pdf`.
+`make package` builds `dist/final-project.zip` with exactly the deliverable layout of the directive (README, SPEC, src, runtime.c, tests, examples, run_tests.sh, Makefile, REPORT.pdf).
 
 ## Development workflow
 

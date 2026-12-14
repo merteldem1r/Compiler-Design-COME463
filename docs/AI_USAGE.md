@@ -28,6 +28,7 @@ Course policy: AI use must be acknowledged in every report, with **2–3 prompts
 | 2026-12-08 | Final | Finished the code generator: `if` with `br` + `phi`, short-circuit `&&`/`\|\|`, `/` with the division-by-zero check and the `INT_MIN / -1` case, lambda lifting; runtime handler; 4 valid tests + 1 runtime test with hand-computed outputs; `tests/runtime/` in `run_tests.sh` | P-28 | No wrong output caught this time: 17/17 on the first run, the 6 spec examples match, 20,742 truncation runs without a crash. Checked deliberately because `phi` is easy to get wrong when a branch contains its own blocks (a stress program with an `if` and a division inside branches) |
 | 2026-12-08 | Final | Panic-mode recovery in `parser.y` (3 `error` rules), spec §8.3 rewritten to match, 2 recovery tests + 2 syntax-error tests + 1 type-error test with hand-counted columns (cross-checked with `awk`, not `fplc`) | P-29 | (1) The AI's first design had only two `error` rules. Tracing `if b 1 else 0` by hand showed that a missing `then` makes Bison skip to the next `then`, maybe to the end of the file, so all later errors are lost; fixed with a third rule `IF error ELSE expr`. (2) The first idea for the error value was `NULL`, but `node_call` reads the callee's position, so `(1 +)(2)` would have crashed the parser; the rule returns a placeholder node instead. (3) The AI changed the restart token `let` to `fn`, a deviation from the directive's wording; written up as a decision for the student to confirm |
 | 2026-12-08 | Final | Last code-side step: 3 valid tests (`scopes`, `higher_order`, 51-line `primes`) with outputs worked out by hand in the comments, `examples/` (spec examples 1, 3, 6) and a `make examples` target; mutation re-check (7 of 25 fail) | P-30 | Nothing wrong in the tests (25/25 on the first run). One process slip: a long combined shell + Python command was refused by Claude Code's safety check (it could not parse it); nothing ran, and it was redone as plain file edits. The AI also stopped before the doc updates and had to report the step as unfinished when asked |
+| 2026-12-14 | Final | Status check against the directive; wrote `SPEC.md`; built and ran the LLM experiment (10 tasks, 3 rounds) using Claude Haiku 5.5 subagents; BPE counts; truncation check in `run_tests.sh`; final README; `REPORT.pdf`; `make package` + dry run | P-31, P-32, P-33 | (1) In `SPEC.md` example 6, the AI wrote the runtime error position as `2:16`; the example's own comment line moves it to `3:16`. Caught by compiling every spec example before handing it over. (2) The AI predicted the model would write `%` once the hint was removed; it never did (0 of 10). Reported as a wrong hypothesis, not hidden. (3) The first report render was 4 pages because of a forced page break; removed, now 3 pages |
 
 ## Prompts (verbatim)
 
@@ -120,3 +121,12 @@ Course policy: AI use must be acknowledged in every report, with **2–3 prompts
 
 **P-30 (2026-12-08):**
 > okay let's go to the next step
+
+**P-31 (2026-12-14):**
+> analyze the project right now, please. Which stage are we in right now? What is left? I have to finish this project right now in this section because tomorrow morning I have a presentation of that project. …
+
+**P-32 (2026-12-14):**
+> Okay, could you make that by yourself, opening the new chats or using some kind of models of ChatGPT or some kind of API to make them by yourself (using another, maybe, cloud model, another unknown cloud session), and do all these tasks? Because I don't have the time to open a new terminal for each one, could you do it by yourself?
+
+**P-33 (2026-12-14):**
+> Wait, before the presentation, you said that there is some kind of paperwork missing. What about completing them first: the readme, the report, the package, dry run. Also, don't think about that that repo is still public. It should be public. No need to make it private. …

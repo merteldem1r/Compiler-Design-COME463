@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Anka: Final Project Report</title>
+<style>
+  @page { size: A4; margin: 14mm 15mm 14mm 15mm; }
+  body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 9.6pt; line-height: 1.36; color: #111; margin: 0; }
+  h1 { font-size: 15pt; margin: 0 0 1mm 0; }
+  .sub { color: #444; margin-bottom: 3mm; font-size: 9pt; }
+  h2 { font-size: 11.5pt; margin: 4mm 0 1.5mm 0; border-bottom: 1px solid #999; padding-bottom: 0.6mm; }
+  h3 { font-size: 10pt; margin: 2.5mm 0 1mm 0; }
+  p { margin: 0 0 1.6mm 0; }
+  ul, ol { margin: 0 0 1.6mm 0; padding-left: 5mm; }
+  li { margin-bottom: 0.6mm; }
+  code { font-family: Menlo, Consolas, monospace; font-size: 8.6pt; background: #f1f1f1; padding: 0 0.6mm; border-radius: 1px; }
+  pre { font-family: Menlo, Consolas, monospace; font-size: 8.2pt; background: #f4f4f4; border: 1px solid #ddd; padding: 1.5mm 2mm; margin: 0 0 2mm 0; line-height: 1.3; white-space: pre-wrap; }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 2mm 0; font-size: 8.8pt; }
+  th, td { border: 1px solid #bbb; padding: 0.7mm 1.5mm; text-align: left; vertical-align: top; }
+  th { background: #eee; }
+  .pipe { display: flex; align-items: center; gap: 1.2mm; margin: 1mm 0 2mm 0; font-size: 8.4pt; }
+  .box { border: 1.2px solid #333; border-radius: 2px; padding: 1mm 1.6mm; text-align: center; background: #fafafa; }
+  .box b { display: block; font-size: 8.8pt; }
+  .arr { font-size: 11pt; color: #333; }
+  .two { display: flex; gap: 4mm; }
+  .two > div { flex: 1; }
+  .q { border-left: 2.5px solid #888; padding-left: 2mm; margin: 0 0 1.4mm 0; color: #222; font-style: italic; }
+  .page { page-break-after: always; }
+</style>
+</head>
+<body>
+
+<h1>Anka: a small functional language for humans and LLMs</h1>
+<div class="sub">BIL/COME 463 Compiler Design, Fall 2026 · Final project report · Mert Eldemir (25120205086), solo · Path A: C11 + Flex 2.6.4 + Bison 3.8.2, LLVM IR as text (LLVM 23.1.6; CI also LLVM 18.1.3)</div>
+
+<h2>1. Language design</h2>
+<p><b>Goal.</b> Anka is a strict, statically typed, purely functional language with <code>int</code>, <code>bool</code> and function types. Every construct is an expression, nothing is mutated, and a program is a list of <code>fn</code> definitions run from <code>fn main() -&gt; int</code>. The theme of the project is that the language should be easy to read for a <b>human</b> and easy to write for an <b>LLM</b>. My rule for both readers: <i>one way to write each idea, and every contract visible on the page</i>. The whole language is 11 keywords, 15 operators and a 20-line grammar (<code>SPEC.md</code>).</p>
+<pre>fn apply(f: int -&gt; int, x: int) -&gt; int = f(x)
+fn fact(n: int) -&gt; int = if n &lt;= 1 then 1 else n * fact(n - 1)
+fn main() -&gt; int =
+  let y = apply(fun (x: int) -&gt; x * 2, 5) in
+  print_int(if y &gt; fact(3) then y else fact(3))      // prints 10</pre>
+
+<h3>Three design decisions and the alternatives I rejected</h3>
+<table>
+<tr><th style="width:21%">Decision</th><th style="width:27%">Rejected alternative</th><th>Why (humans and LLMs)</th></tr>
+<tr><td><b>C-style calls</b> <code>f(x, y)</code></td><td>ML-style juxtaposition <code>f x y</code>, as in the directive's example</td><td>With juxtaposition <code>fact n - 1</code> silently means <code>(fact n) - 1</code>: a trap for people and models alike. Almost all code an LLM was trained on (C, Python, JS, Rust) writes <code>f(x)</code>. The parentheses also make "no partial application" visible: the argument count is right there.</td></tr>
+<tr><td><b>Every parameter and return type annotated</b>, no inference</td><td>Hindley–Milner inference (a bonus option)</td><td>A signature documents itself for a reader and gives an LLM the contract before the body. For the checker, each body is checked against its own signature, so an error is reported <i>inside the function where it is</i>, not at a far-away use. It also keeps the type checker small enough to explain line by line. The cost is length: the BPE count in §3 shows it. <code>let</code> stays unannotated, because its type is obvious from its value.</td></tr>
+<tr><td><b>A program is only <code>fn</code> definitions</b>, entry point <code>main</code></td><td>The directive's shape: definitions followed by one trailing expression</td><td>I wrote that shape in Bison first: it gives <b>3 shift/reduce conflicts</b>. After <code>fn f() -&gt; int = g</code>, a following <code>(5)</code> or <code>-5</code> can continue the body (<code>g(5)</code>, <code>g - 5</code>) or start the main expression, and Bison would silently glue them. With <code>fn main</code>, every top-level item starts with <code>fn</code>, the grammar has <b>0 conflicts</b> (<code>%expect 0</code>), and the entry point is the one people and LLMs expect.</td></tr>
+</table>
+<p>Smaller choices in the same spirit: <code>fn</code> for named functions and <code>fun</code> for anonymous ones (one keyword per idea); <code>print_int</code>/<code>print_bool</code> are ordinary names, so they can be passed as values; comparisons do not chain (<code>a &lt; b &lt; c</code> is a syntax error); no <code>%</code> (write <code>a - a / b * b</code>); sequencing is <code>let _ = e1 in e2</code>. Anonymous functions may not capture outer variables; this is rejected with an error that says how to fix it.</p>
+
+<h2>2. Architecture and testing</h2>
+<div class="pipe">
+  <div class="box"><b>prog.fpl</b>text</div><span class="arr">→</span>
+  <div class="box"><b>Lexer</b>lexer.l · Flex<br>tokens + line:col</div><span class="arr">→</span>
+  <div class="box"><b>Parser</b>parser.y · Bison LALR(1)<br>AST, panic-mode recovery</div><span class="arr">→</span>
+  <div class="box"><b>Type checker</b>check.c · 2 passes<br>scope stack, <code>error</code> type</div><span class="arr">→</span>
+  <div class="box"><b>Code generator</b>codegen.c<br>SSA, br + phi</div><span class="arr">→</span>
+  <div class="box"><b>prog.ll</b>opt verify<br>clang + runtime.c</div>
+</div>
+<p>About 2,300 lines of C, Flex and Bison. <code>diag.c</code> holds the single error printer (<code>file:line:col: error: message</code>, stderr, exit 1, no <code>.ll</code> written). The <b>checker</b> first collects every <code>fn</code> signature, then checks the bodies, so recursion and mutual recursion work; a scope stack gives lexical scoping and shadowing, and a "floor" index marks where an anonymous function's own scopes begin, so a lookup below it is a capture error. The <b>code generator</b> maps each <code>let</code> to an SSA value, <code>if</code>, <code>&amp;&amp;</code> and <code>||</code> to branches joined by <code>phi</code>, each <code>fun</code> to a hidden top-level function <code>@anka.fun.N</code> (possible because lambdas cannot capture), and function values to <code>ptr</code>. Every <code>/</code> first checks for zero and calls a runtime handler (<code>file:line:col: runtime error: division by zero</code>, exit 1); <code>INT_MIN / -1</code>, undefined behaviour in LLVM, is computed as <code>0 - x</code> with two <code>select</code>s.</p>
+
+<h3>How recovery works</h3>
+<p><b>Syntax (panic mode).</b> Three Bison <code>error</code> rules: <code>expr: error</code> restarts at the next token that can follow an expression (<code>in then else ) ,</code>); <code>IF error ELSE expr</code> restarts an <code>if</code> that lost its <code>then</code>; <code>program: program error</code> restarts at the next <code>fn</code> or end of file. Bison reports nothing new until 3 tokens have been shifted after a restart, so one mistake gives one message. I restart at <code>fn</code> instead of the directive's <code>let</code>: in Anka a <code>let</code> never <i>follows</i> an expression, and trying it produced a second, fake error. <b>Types.</b> A failed expression gets the internal type <code>error</code>, which matches anything silently, so three independent mistakes give exactly three messages and no cascade. A program with any error is never compiled.</p>
+
+<h3>Three real bugs</h3>
+<ol>
+<li><b>End-of-file errors pointed to a column that does not exist</b> (<code>2:33</code> in a one-line file). Flex does not run <code>YY_USER_ACTION</code> for <code>&lt;&lt;EOF&gt;&gt;</code> rules, so the EOF token kept the position of the token before it. Fix: <code>set_eof_location()</code> in both EOF rules. Test <code>errors/syntax_eof</code>.</li>
+<li><b>A missing <code>then</code> swallowed the rest of the file.</b> With only <code>IF error</code>, Bison discards every token until it sees a <code>then</code>, possibly to the end of the file (then it gives up), so every later error was lost. Found by tracing Bison's recovery by hand. Fix: the extra rule <code>IF error ELSE expr</code>. Test <code>recovery/mixed_errors</code>.</li>
+<li><b>The directive's program shape gave 3 shift/reduce conflicts</b> with C-style calls (decision 3 above). Bison's default would have resolved them by shifting, silently joining a function body with the next expression. Found by running Bison with <code>-Wcounterexamples</code> before writing the spec. Fix: programs are <code>fn</code> definitions with a required <code>main</code>.</li>
+</ol>
+<p><i>Hardest bug</i> for me was number 2: the parser did not crash and no test failed; errors simply disappeared.</p>
+
+<h3>Tests: <code>./run_tests.sh</code> → 26 passed, 0 failed</h3>
+<table>
+<tr><th>Folder</th><th>Count</th><th>Checks</th></tr>
+<tr><td><code>tests/valid/</code></td><td>10</td><td>stdout and exit 0: precedence, shadowing, recursion and mutual recursion, higher-order, lambdas, short-circuit, division, a 51-line primes program. Each <code>.ll</code> also passes <code>opt -passes=verify</code></td></tr>
+<tr><td><code>tests/errors/</code></td><td>6 + 5</td><td>exact stderr: 5 syntax + 1 lexical; 5 type (unbound, operand, if branches, arity, capture)</td></tr>
+<tr><td><code>tests/recovery/</code></td><td>3</td><td>several independent errors in one run (syntax only, types only, mixed)</td></tr>
+<tr><td><code>tests/runtime/</code></td><td>1</td><td>division by zero: exact message, exit 1</td></tr>
+<tr><td>truncation</td><td>300</td><td>every valid test cut at 30 points: <code>fplc</code> must exit 0 or 1, never crash</td></tr>
+</table>
+<p>Every expected output was worked out by hand (the arithmetic is written in each test's comments); nothing is copied from <code>fplc</code>. Mutation check: changing <code>add</code> to <code>sub</code> in the code generator makes 7 tests fail. By hand I also ran 16,456 truncations (every byte) and 300 random-token files: no crash, and <code>leaks</code> reports 0 leaks. CI (GitHub Actions, Ubuntu 24.04) builds with gcc and clang <code>-Werror</code> and runs the suite.</p>
+
+<h2>3. LLM experiment</h2>
+<p><b>Method.</b> 10 small tasks (gcd, fib, is_prime, digit_sum, power, max3, collatz, count_divisors, and two with function values: <code>apply_n</code> with an anonymous function, <code>sum_range</code> with a named one). Expected outputs computed by hand. The model under test was <b>Claude Haiku 5.5</b>, each task in a <b>new</b> agent with an empty context that read only one prompt file: <code>SPEC.md</code> plus one task. A script compiled every answer with <code>fplc</code>, ran it, and compared the output.</p>
+<table>
+<tr><th>Round</th><th>What the model saw</th><th>Compiles</th><th>Correct</th><th>Remainder written as</th></tr>
+<tr><td>1</td><td><code>SPEC.md</code> v1, all 10 tasks</td><td>10/10</td><td>10/10</td><td>copied the spec's <code>rem(a, b)</code> helper (5/5)</td></tr>
+<tr><td>2</td><td>change: removed the <code>rem</code> hint and the gcd example (5 remainder tasks)</td><td>5/5</td><td>5/5</td><td>inline <code>a - (a / b) * b</code></td></tr>
+<tr><td>3</td><td>change: also removed "<code>%</code> is not in Anka", so <code>%</code> appears nowhere (same 5)</td><td>5/5</td><td>5/5</td><td>inline <code>n / d * d == n</code></td></tr>
+</table>
+<p><b>Results.</b> 20 programs, 20 compile, 20 correct. The <b>repair loop</b> (feed the compiler's message back once) had <b>no failure to repair</b>, so I could not measure how many failures our messages fix; I report that as it is. My hypothesis for the "change one thing" step was that the model only succeeded because the spec hands it the <code>rem</code> helper, and that without it, it would write <code>%</code> as in C or Python. Rounds 2 and 3 tested that one change at a time, and the hypothesis was <b>wrong</b>: the model never wrote <code>%</code>, and one answer even commented "Anka has no % operator". It never used <code>;</code>, braces, <code>return</code> or loops either, and both sequencing tasks used <code>let _ = … in</code> exactly as the spec shows.</p>
+<div class="two"><div>
+<p><b>BPE tokens</b> (tiktoken, cl100k_base; same 4 programs, same output, no comments):</p>
+<table><tr><th></th><th>Anka</th><th>Python</th><th>OCaml</th></tr>
+<tr><td>total</td><td>341</td><td>272</td><td>340</td></tr></table>
+<p>Anka costs about the same as OCaml and about 25% more than Python. The extra tokens are the mandatory types, <code>fn main</code>, and the helper instead of <code>%</code> (gcd: 67 vs 39).</p>
+</div><div>
+<p><b>What makes a language LLM-friendly</b> (what I learned):</p>
+<ol>
+<li>A <b>closed, complete</b> spec: the model treats "not listed" as "not allowed", even for <code>%</code>.</li>
+<li><b>Familiar surface syntax</b> (<code>f(x)</code>) and <b>visible contracts</b> (types on every function).</li>
+<li><b>One worked example per idea</b>: the model copies the idiom (<code>let _</code>, <code>rem</code>).</li>
+</ol>
+<p>Limits: one model, small tasks, 20 runs. A weaker model or harder tasks would be needed to test the repair loop.</p>
+</div></div>
+
+<h2>AI usage disclosure</h2>
+<p><b>Tools:</b> Claude Code (Anthropic, Claude Opus 5.5) as a coding assistant for the whole project; Claude Haiku 5.5 only as the subject of the LLM experiment. Every prompt and every AI mistake is logged in <code>docs/AI_USAGE.md</code>. I reviewed every line and can explain it. Three prompts (the last two lightly edited for grammar; the originals are in the log):</p>
+<div class="q">"could you analyze the current stage of the project, where we are right now, what is the next step for us"</div>
+<div class="q">"There is a lot of code written up to now. Could you please walk me through everything in a human-understandable way, so I can follow each file and everything that is going on? Create an HTML file for this for me."</div>
+<p>This produced <code>docs/study/fplc-walkthrough.html</code>, a study page that traces one program through every stage of the compiler with the real code, a glossary and practice questions. I asked for it to be rewritten once in simpler words, and used it to learn how each part works, not only to get the project done.</p>
+<div class="q">"Could you run these tasks yourself, by opening new chats or using another model (for example ChatGPT, an API, or a separate cloud session), and complete all of them?"</div>
+<p><b>AI mistakes I caught:</b> (1) the AI's first recovery design had only two <code>error</code> rules; tracing <code>if b 1 else 0</code> by hand showed a missing <code>then</code> would skip the rest of the file (bug 2), so a third rule was added. (2) It first planned to return <code>NULL</code> from the <code>error</code> rule, which would have crashed the parser on <code>(1 +)(2)</code>, because a call node reads its callee's position; it now returns a placeholder node. (3) Its first grammar used the directive's program shape and had 3 conflicts (bug 3). (4) After its own mutation test, it restored the source with <code>mv</code>, which kept an old timestamp, so <code>make</code> did not rebuild and the suite seemed broken; fixed with a clean rebuild.</p>
+
+</body>
+</html>
